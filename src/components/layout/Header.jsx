@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Search, ChevronDown, LogOut, User, Shield, Settings } from 'lucide-react';
-import { currentUser } from '../../data/mockData';
+import { usePortal } from '../../context/PortalContext';
 
 // Pages where top header Admin option should NOT be visible
 const hiddenPages = [
@@ -20,6 +20,7 @@ export default function Header({ isCollapsed, searchValue, onSearchChange }) {
   const location = useLocation();
   const navigate = useNavigate();
   const menuRef = useRef(null);
+  const { currentUser, logout } = usePortal();
 
   useEffect(() => {
     const handler = (e) => {
@@ -138,7 +139,7 @@ export default function Header({ isCollapsed, searchValue, onSearchChange }) {
                   </button>
                 ))}
                 <div style={{ height: 1, background: '#F1F5F9', margin: '4px 0' }} />
-                <button onClick={() => navigate('/hospital/login')} style={{
+                <button onClick={async () => { await logout(); navigate('/hospital/login'); }} style={{
                   display: 'flex', alignItems: 'center', gap: 10, width: '100%',
                   padding: '9px 12px', borderRadius: 8, fontSize: 13.5, color: '#64748B',
                   background: 'none', border: 'none', cursor: 'pointer', transition: 'background 140ms',

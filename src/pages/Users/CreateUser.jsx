@@ -25,13 +25,18 @@ export default function CreateUser() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleSaveAdmin = () => {
+    if (adminForm.password && adminForm.password !== adminForm.confirmPassword) {
+      alert('Passwords do not match.');
+      return;
+    }
     addUser({
       name: adminForm.fullName || 'New Admin',
-      email: adminForm.email || 'new.admin@apollohospitals.com',
+      email: adminForm.email || 'new.admin@securclinic.com',
       role: adminForm.role || 'Admin',
       status: adminForm.status,
       phone: adminForm.phone || '+91 98765 43210',
-      department: adminForm.department || 'Administration'
+      department: adminForm.department || 'Administration',
+      ...(adminForm.password ? { password: adminForm.password } : {})
     });
     navigate('/users');
   };

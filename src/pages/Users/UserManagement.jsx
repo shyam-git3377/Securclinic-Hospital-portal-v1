@@ -9,9 +9,9 @@ import SelectDropdown from '../../components/ui/SelectDropdown';
 
 export default function UserManagement() {
   const navigate = useNavigate();
-  const { users } = usePortal();
+  const { users, updateUserPassword } = usePortal();
 
-  const [selectedAdminId, setSelectedAdminId] = useState('u1');
+  const [selectedAdminId, setSelectedAdminId] = useState(users[0]?.id || '');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
@@ -33,22 +33,43 @@ export default function UserManagement() {
     setAdminPermissions(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const handleUpdatePassword = () => {
-    alert('Password updated successfully!');
-    setCurrentPwd('');
-    setNewPwd('');
-    setConfirmPwd('');
+  // Use live admin list from PortalContext / backend
+  const adminsList = (users || []).map((u) => ({
+    ...u,
+    initials: u.initials || (u.name || 'AD').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase(),
+  }));
+
+  const selectedAdmin = adminsList.find(a => a.id === selectedAdminId) || adminsList[0] || {
+    id: '',
+    name: 'No Admin',
+    role: 'Admin',
+    email: '',
+    phone: '',
+    status: 'Active',
+    lastLogin: '-',
+    initials: 'AD',
   };
 
-  // Seeded admin list matching Image 3
-  const adminsList = [
-    { id: 'u1', name: 'Rahul Verma', role: 'Admin', email: 'rahul.verma@apollohospitals.com', phone: '+91 98765 43210', status: 'Active', lastLogin: '10 May 2025, 10:30 AM', initials: 'RV' },
-    { id: 'u2', name: 'Priya Sharma', role: 'Admin', email: 'priya.sharma@apollohospitals.com', phone: '+91 98765 43211', status: 'Active', lastLogin: '09 May 2025, 04:15 PM', initials: 'PS' },
-    { id: 'u3', name: 'Amit Kumar', role: 'Admin', email: 'amit.kumar@apollohospitals.com', phone: '+91 98765 43212', status: 'Active', lastLogin: '09 May 2025, 11:20 AM', initials: 'AK' },
-    { id: 'u4', name: 'Neha Kapoor', role: 'Admin', email: 'neha.kapoor@apollohospitals.com', phone: '+91 98765 43213', status: 'Inactive', lastLogin: '08 May 2025, 03:45 PM', initials: 'NK' },
-  ];
-
-  const selectedAdmin = adminsList.find(a => a.id === selectedAdminId) || adminsList[0];
+  const handleUpdatePassword = async () => {
+    if (!selectedAdmin?.id) return;
+    if (!newPwd || newPwd.length < 6) {
+      alert('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      alert('New password and confirm password do not match.');
+      return;
+    }
+    try {
+      await updateUserPassword(selectedAdmin.id, currentPwd, newPwd);
+      alert('Password updated successfully!');
+      setCurrentPwd('');
+      setNewPwd('');
+      setConfirmPwd('');
+    } catch (err) {
+      alert(err.message || 'Failed to update password.');
+    }
+  };
 
   const filteredAdmins = adminsList.filter(a =>
     a.name.toLowerCase().includes(searchQuery.toLowerCase()) ||

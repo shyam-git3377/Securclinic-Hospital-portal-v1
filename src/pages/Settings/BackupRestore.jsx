@@ -1,7 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { ChevronLeft, HardDrive, Upload, Download, Clock, RefreshCw, AlertCircle, Plus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { backupHistory } from '../../data/mockData';
+import { usePortal } from '../../context/PortalContext';
 import StatusBadge from '../../components/ui/StatusBadge';
 import FileUpload from '../../components/ui/FileUpload';
 import { ToastContext } from '../../components/layout/AppShell';
@@ -10,18 +10,23 @@ import SelectDropdown from '../../components/ui/SelectDropdown';
 export default function BackupRestore() {
   const navigate = useNavigate();
   const toast = useContext(ToastContext);
+  const { backupHistory, addBackup } = usePortal();
   const [backing, setBacking] = useState(false);
   const [backupFreq, setBackupFreq] = useState('Daily');
   const [backupTime, setBackupTime] = useState('02:00');
   const [keepFor, setKeepFor] = useState('30 days');
 
-  const handleCreateBackup = () => {
+  const handleCreateBackup = async () => {
     setBacking(true);
-    toast.info('Creating Backup', 'Backup process started. This may take a few minutes...');
-    setTimeout(() => {
+    toast.info('Creating Backup', 'Creating SQLite database backup on the server...');
+    try {
+      const created = await addBackup('Manual');
+      toast.success('Backup Complete', `Backup ${created.name} created (${created.size}).`);
+    } catch (err) {
+      toast.error('Backup Failed', err.message || 'Could not create backup.');
+    } finally {
       setBacking(false);
-      toast.success('Backup Complete', 'Full system backup created successfully. Size: 2.6 GB');
-    }, 3000);
+    }
   };
 
   const handleRestore = () => {

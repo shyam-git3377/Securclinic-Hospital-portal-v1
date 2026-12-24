@@ -12,6 +12,7 @@ import LocationSelector from '../components/LocationSelector';
 import { LogoUpload, DocumentUpload } from '../components/UploadBox';
 import PrimaryButton from '../components/PrimaryButton';
 import MedicalAuthIllustration from '../components/MedicalAuthIllustration';
+import { usePortal } from '../context/PortalContext';
 
 const hospitalTypes = [
   'Multi-Specialty Hospital',
@@ -26,6 +27,7 @@ const hospitalTypes = [
 export default function HospitalLogin({ initialMode = 'login' }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const { login, registerHospital, forgotPassword } = usePortal();
   
   // Dynamic mode: 'login', 'register', or 'forgot'
   const [mode, setMode] = useState(() => {
@@ -93,21 +95,26 @@ export default function HospitalLogin({ initialMode = 'login' }) {
   };
 
   // Forgot Password Submit
-  const handleForgotSubmit = (e) => {
+  const handleForgotSubmit = async (e) => {
     e.preventDefault();
     if (!forgotEmail.trim()) {
       setForgotError('Please enter your email address or Hospital ID.');
       return;
     }
     setForgotLoading(true);
-    setTimeout(() => {
-      setForgotLoading(false);
+    setForgotError('');
+    try {
+      await forgotPassword(forgotEmail.trim());
       setForgotSent(true);
-    }, 600);
+    } catch (err) {
+      setForgotError(err.message || 'Unable to submit reset request. Please make sure the backend is running.');
+    } finally {
+      setForgotLoading(false);
+    }
   };
 
   // Login Submit
-  const handleLoginSubmit = (e) => {
+  const handleLoginSubmit = async (e) => {
     e.preventDefault();
     const errs = {};
     if (!loginForm.adminId.trim()) errs.adminId = 'Admin name or hospital ID is required.';
@@ -119,14 +126,19 @@ export default function HospitalLogin({ initialMode = 'login' }) {
     }
 
     setLoginLoading(true);
-    setTimeout(() => {
-      setLoginLoading(false);
+    setLoginErrors({});
+    try {
+      await login(loginForm.adminId.trim(), loginForm.password);
       navigate('/dashboard');
-    }, 400);
+    } catch (err) {
+      setLoginErrors({ password: err.message || 'Invalid credentials or backend unreachable.' });
+    } finally {
+      setLoginLoading(false);
+    }
   };
 
   // Register Submit
-  const handleRegisterSubmit = (e) => {
+  const handleRegisterSubmit = async (e) => {
     e.preventDefault();
     const errs = {};
     if (!regForm.hospitalName.trim()) errs.hospitalName = 'Hospital Name is required.';
@@ -144,10 +156,27 @@ export default function HospitalLogin({ initialMode = 'login' }) {
     }
 
     setRegLoading(true);
-    setTimeout(() => {
-      setRegLoading(false);
+    setRegErrors({});
+    try {
+      await registerHospital({
+        hospitalName: regForm.hospitalName.trim(),
+        hospitalType: regForm.hospitalType,
+        hospitalId: regForm.hospitalId.trim(),
+        mobile: regForm.mobile.trim(),
+        adminName: regForm.adminName.trim(),
+        email: regForm.email.trim(),
+        password: regForm.password,
+        country: regForm.country,
+        state: regForm.state,
+        city: regForm.city,
+        area: regForm.area,
+      });
       navigate('/dashboard');
-    }, 800);
+    } catch (err) {
+      setRegErrors({ email: err.message || 'Registration failed. Please check the form and backend status.' });
+    } finally {
+      setRegLoading(false);
+    }
   };
 
   return (
