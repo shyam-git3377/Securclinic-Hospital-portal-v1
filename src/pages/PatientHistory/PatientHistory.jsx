@@ -6,6 +6,7 @@ import {
   DollarSign, Shield, HeartPulse, Stethoscope, AlertCircle, Send, MessageSquare, MessageCircle
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
+import { toIsoDate, getTodayIso, formatDisplayDate } from '../../utils/date';
 
 const WhatsAppIcon = ({ size = 14, color = "currentColor", style }) => (
   <svg
@@ -23,11 +24,14 @@ const WhatsAppIcon = ({ size = 14, color = "currentColor", style }) => (
 export default function PatientHistory() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { patients, selectedPatientId, setSelectedPatientId, patientRecords } = usePortal();
+  const { patients, appointments, selectedPatientId, setSelectedPatientId, patientRecords } = usePortal();
 
   // Mode: 'list' (all patients) or 'detail' (selected patient)
   const [mode, setMode] = useState(location.state?.mode || 'list');
   const [searchPatientText, setSearchPatientText] = useState('');
+
+  // Active tab inside patient view: 'overview' | 'treatments' | 'prescriptions' | 'records' | 'billing'
+  const [activeTab, setActiveTab] = useState(location.state?.activeTab || 'overview');
 
   useEffect(() => {
     if (location.state?.mode) {
@@ -39,7 +43,7 @@ export default function PatientHistory() {
     if (location.state?.activeTab) {
       setActiveTab(location.state.activeTab);
     }
-  }, [location.state]);
+  }, [location.state, setSelectedPatientId]);
 
   // Selected Patient state with multi-property lookup
   const selectedPatient = (patients && patients.length > 0)
@@ -49,10 +53,7 @@ export default function PatientHistory() {
         (p.name && selectedPatientId && p.name.toLowerCase().includes(selectedPatientId.toLowerCase())))
       ) || patients[0])
     : null;
-  const pIdKey = selectedPatient?.id || 'P0011';
-
-  // Active tab inside patient view: 'overview' | 'treatments' | 'prescriptions' | 'records' | 'billing'
-  const [activeTab, setActiveTab] = useState(location.state?.activeTab || 'overview');
+  const pIdKey = selectedPatient?.id || '';
 
   // Sub-detail states inside tabs
   const [viewingTreatment, setViewingTreatment] = useState(null);
@@ -106,8 +107,9 @@ export default function PatientHistory() {
     }
   };
 
-  // Dynamic records for selected patient from PortalContext or default mock records
-  const currentPData = patientRecords[pIdKey] || patientRecords['P0011'];
+  // Dynamic records for selected patient (never fall back to another patient's record)
+  const emptyPatientRecord = { overview: {}, treatments: [], prescriptions: [], medicalRecords: [], billings: [] };
+  const currentPData = (pIdKey && patientRecords[pIdKey]) ? patientRecords[pIdKey] : emptyPatientRecord;
 
   const defaultAnalytics = {
     recoveryScore: '94%',
@@ -206,7 +208,13 @@ export default function PatientHistory() {
         {mode === 'detail' && (
           <button
             className="btn btn--primary"
-            onClick={() => navigate('/patient-records/upload', { state: { patientId: selectedPatient?.id || selectedPatient?.patientId } })}
+            onClick={() => {
+              const targetId = selectedPatient?.id || selectedPatient?.patientId;
+              if (selectedPatient?.id) {
+                setSelectedPatientId(selectedPatient.id);
+              }
+              navigate('/patient-records/upload', { state: { patientId: targetId } });
+            }}
           >
             <Plus size={16} /> Upload Record
           </button>
@@ -260,10 +268,58 @@ export default function PatientHistory() {
                       <td><span style={{ fontWeight: 600, color: '#475569', fontSize: 13 }}>{p.patientId || 'PAT-1001'}</span></td>
                       <td><span style={{ fontSize: 13, color: '#475569' }}>{p.age || 32} / {p.gender || 'Female'}</span></td>
                       <td><span style={{ fontSize: 13, color: '#475569' }}>{p.phone}</span></td>
-                      <td><span style={{ fontSize: 13, color: '#475569' }}>{p.lastVisit || '05 May 2025'}</span></td>
+                      <td><span style={{ fontSize: 13, color: '#475569' }}>{formatDisplayDate(p.lastVisit)}</span></td>
                       <td>
-                        <div style={{ fontSize: 12.5, fontWeight: 600, color: '#0F172A' }}>12 May 2025</div>
-                        <div style={{ fontSize: 11, color: '#64748B' }}>Dr. Rahul Verma</div>
+                        {(() => {
+                          const todayIso = getTodayIso();
+                          const candidates = [];
+
+                          // 1. Active booked appointments >= today
+                          (appointments || [])
+                            .filter(a => (a.patientId === p.id || a.patientId === p.patientId || a.patient === p.name) && a.status !== 'Cancelled' && a.status !== 'Completed')
+                            .filter(a => a.date && toIsoDate(a.date) >= todayIso)
+                            .forEach(a => candidates.push({
+                              iso: toIsoDate(a.date),
+                              date: a.date,
+                              doctor: a.doctor || '—',
+                            }));
+
+                          // 2. Future treatment nextFollowUp & prescription followUpDate
+                          const rec = patientRecords?.[p.id];
+                          (rec?.treatments || []).forEach(t => {
+                            const fDate = t.nextFollowUp;
+                            if (!fDate || String(fDate).toLowerCase() === 'completed') return;
+                            const iso = toIsoDate(fDate);
+                            if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= todayIso) {
+                              candidates.push({ iso, date: fDate, doctor: `${t.doctor || '—'} (Follow-up)` });
+                            }
+                          });
+                          (rec?.prescriptions || []).forEach(rx => {
+                            const fDate = rx.followUpDate;
+                            if (!fDate || String(fDate).toLowerCase() === 'completed') return;
+                            const iso = toIsoDate(fDate);
+                            if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= todayIso) {
+                              candidates.push({ iso, date: fDate, doctor: `${rx.doctor || '—'} (Follow-up)` });
+                            }
+                          });
+
+                          candidates.sort((a, b) => a.iso.localeCompare(b.iso));
+                          const nextApt = candidates[0];
+                          if (!nextApt) {
+                            return (
+                              <>
+                                <div style={{ fontSize: 12.5, fontWeight: 600, color: '#94A3B8' }}>—</div>
+                                <div style={{ fontSize: 11, color: '#94A3B8' }}>No upcoming</div>
+                              </>
+                            );
+                          }
+                          return (
+                            <>
+                              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#0F172A' }}>{formatDisplayDate(nextApt.date)}</div>
+                              <div style={{ fontSize: 11, color: '#64748B' }}>{nextApt.doctor}</div>
+                            </>
+                          );
+                        })()}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <button
@@ -443,7 +499,7 @@ export default function PatientHistory() {
                 <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', transition: 'all 150ms ease' }} onClick={() => setActiveTab('treatments')}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: '#64748B' }}>Last Visit</span>
                   <div style={{ textAlign: 'right', display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                    <span style={{ fontSize: 15, fontWeight: 800, color: '#0F172A' }}>{currentPData?.overview?.lastVisit || '04 Sep 2026'}</span>
+                    <span style={{ fontSize: 15, fontWeight: 800, color: '#0F172A' }}>{formatDisplayDate(currentPData?.overview?.lastVisit || selectedPatient?.lastVisit)}</span>
                     <span style={{ fontSize: 11, fontWeight: 500, color: '#64748B' }}>({currentPData?.overview?.lastDoctor || (currentPData?.overview?.doctorsVisitedList || [])[0]?.name || 'Dr. Arjun Patel'})</span>
                   </div>
                 </div>

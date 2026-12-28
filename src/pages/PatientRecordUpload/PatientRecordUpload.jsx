@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Search, Upload, Check, Copy, Activity, Pill, FileText, Receipt,
   QrCode, CreditCard, DollarSign, Calendar, User, ArrowRight, ChevronLeft
@@ -7,17 +7,54 @@ import {
 import { usePortal } from '../../context/PortalContext';
 import SelectDropdown from '../../components/ui/SelectDropdown';
 
+const findPatientById = (list, targetId) => {
+  if (!list?.length || !targetId) return null;
+  return list.find(p => p && (p.id === targetId || p.patientId === targetId)) || null;
+};
+
 export default function PatientRecordUpload() {
   const navigate = useNavigate();
-  const { patients, doctors, departments, addPatientRecord } = usePortal();
+  const location = useLocation();
+  const { patients, doctors, departments, selectedPatientId, setSelectedPatientId, addPatientRecord } = usePortal();
+
+  const routePatientId = location.state?.patientId || null;
+  const appliedRoutePatientRef = useRef(null);
 
   const [patientSearch, setPatientSearch] = useState('');
-  const [selectedPatient, setSelectedPatient] = useState(patients[0]);
-  const [selectedRecordType, setSelectedRecordType] = useState('Billings'); // 'Treatment' | 'Prescriptions' | 'Medical Records' | 'Billings'
+  const [selectedPatient, setSelectedPatient] = useState(() =>
+    findPatientById(patients, routePatientId || selectedPatientId) || patients[0] || null
+  );
+  const [selectedRecordType, setSelectedRecordType] = useState('Treatment'); // 'Treatment' | 'Prescriptions' | 'Medical Records' | 'Billings'
 
-  // Form State
-  const [billingDate, setBillingDate] = useState('15 May 2025');
-  const [invoiceNo, setInvoiceNo] = useState('INV-2025-00125');
+  const formatShortDate = (d) =>
+    d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const addDays = (dateStr, days) => {
+    const parsed = new Date(dateStr);
+    const base = isNaN(parsed.getTime()) ? new Date() : parsed;
+    const next = new Date(base);
+    next.setDate(next.getDate() + days);
+    return formatShortDate(next);
+  };
+
+  const parseAmount = (val) => {
+    const cleaned = String(val || '').replace(/[^0-9.]/g, '');
+    const num = parseFloat(cleaned);
+    return isNaN(num) ? 0 : num;
+  };
+  const formatAmount = (num) =>
+    Math.max(0, num).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const recalculateBilling = (nextTotal, nextDiscount) => {
+    const totalNum = parseAmount(nextTotal);
+    const discountNum = parseAmount(nextDiscount);
+    const payable = formatAmount(totalNum - discountNum);
+    setPayableAmount(payable);
+    setCashReceived(payable);
+  };
+
+  // Form State (default to today's real date instead of hardcoded May 2025)
+  const [billingDate, setBillingDate] = useState(() => formatShortDate(new Date()));
+  const [invoiceNo, setInvoiceNo] = useState(() => `INV-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`);
+  const [submitting, setSubmitting] = useState(false);
   const [selectedDept, setSelectedDept] = useState('General Medicine');
   const [selectedDoctor, setSelectedDoctor] = useState('Dr. Rahul Verma');
   const [paymentFor, setPaymentFor] = useState('All Treatments');
@@ -26,7 +63,10 @@ export default function PatientRecordUpload() {
   const [payableAmount, setPayableAmount] = useState('2,560.00');
   const [paymentMethod, setPaymentMethod] = useState('online'); // 'online' or 'cash'
   const [cashReceived, setCashReceived] = useState('2,560.00');
-  const [receivedFrom, setReceivedFrom] = useState('Priya Sharma');
+  const [receivedFrom, setReceivedFrom] = useState(() => {
+    const initial = findPatientById(patients, routePatientId || selectedPatientId) || patients[0];
+    return initial?.name || '';
+  });
   const [paymentNotes, setPaymentNotes] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [copiedUpi, setCopiedUpi] = useState(false);
@@ -34,14 +74,60 @@ export default function PatientRecordUpload() {
   // Treatment / Prescription / Medical record specific fields
   const [treatmentNotes, setTreatmentNotes] = useState('Physiotherapy sessions recommended for pain relief.');
   const [diagnosis, setDiagnosis] = useState('Viral Fever');
+  const [followUpDate, setFollowUpDate] = useState(() => addDays(formatShortDate(new Date()), 7));
   const [reportName, setReportName] = useState('Complete Blood Count (CBC)');
   const [reportType, setReportType] = useState('Lab Report');
   const [reportBy, setReportBy] = useState('City Care Diagnostics');
+
+  useEffect(() => {
+    if (!patients || patients.length === 0) return;
+    if (routePatientId && appliedRoutePatientRef.current !== routePatientId) {
+      const matched = findPatientById(patients, routePatientId);
+      if (matched) {
+        appliedRoutePatientRef.current = routePatientId;
+        setSelectedPatient(matched);
+        setSelectedPatientId(matched.id);
+        setReceivedFrom(matched.name || '');
+        return;
+      }
+    }
+    if (!selectedPatient) {
+      const fallback = findPatientById(patients, selectedPatientId) || patients[0];
+      if (fallback) {
+        setSelectedPatient(fallback);
+        setReceivedFrom(fallback.name || '');
+      }
+    }
+  }, [patients, routePatientId, selectedPatientId, selectedPatient, setSelectedPatientId]);
 
   const filteredPatients = patients.filter(p =>
     p.name.toLowerCase().includes(patientSearch.toLowerCase()) ||
     (p.patientId && p.patientId.toLowerCase().includes(patientSearch.toLowerCase()))
   );
+
+  const visiblePatientChips = (() => {
+    if (selectedPatient && !patientSearch.trim()) {
+      const rest = filteredPatients.filter(p => p.id !== selectedPatient.id).slice(0, 5);
+      return [selectedPatient, ...rest];
+    }
+    return filteredPatients.slice(0, 6);
+  })();
+
+  const handleSelectPatient = (patient) => {
+    setSelectedPatient(patient);
+    setSelectedPatientId(patient.id);
+    setReceivedFrom(patient.name || '');
+  };
+
+  const getHistoryBackState = (tabKey) => {
+    const targetId = selectedPatient?.id || routePatientId || selectedPatientId;
+    if (!targetId) return undefined;
+    return {
+      mode: 'detail',
+      patientId: targetId,
+      ...(tabKey ? { activeTab: tabKey } : {})
+    };
+  };
 
   const handleCopyUpi = () => {
     navigator.clipboard?.writeText('securclinic@upi');
@@ -50,24 +136,37 @@ export default function PatientRecordUpload() {
   };
 
   const handleFormSubmit = () => {
-    const pId = selectedPatient?.id || 'P0012';
+    if (submitting) return;
+    setSubmitting(true);
+    const pId = selectedPatient?.id || 'P0011';
+    const resolvedFollowUp = followUpDate.trim() || addDays(billingDate, 7);
+    const endDateVal = addDays(billingDate, 15);
+    const nowLabel = `${billingDate}, ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
     if (selectedRecordType === 'Billings') {
+      const totalNum = parseAmount(totalAmount);
+      const discountNum = parseAmount(discount);
+      const payableNum = Math.max(0, totalNum - discountNum);
       addPatientRecord(pId, 'Billings', {
         id: invoiceNo,
+        invoiceNumber: invoiceNo,
         date: billingDate,
+        dueDate: billingDate,
         visit: paymentFor,
         doctor: selectedDoctor,
         doctorDept: selectedDept,
-        amount: `₹${totalAmount}`,
-        paidAmount: `₹${payableAmount}`,
+        amount: totalNum,
+        discount: discountNum,
+        paidAmount: payableNum,
+        totalAmount: payableNum,
         status: 'Paid',
         paymentMethod: paymentMethod === 'online' ? 'UPI' : 'Cash',
-        transactionId: paymentMethod === 'online' ? 'UPI/512312345678' : 'CASH-REF-09',
-        paymentDate: `${billingDate}, 02:15 PM`,
+        transactionId: paymentMethod === 'online' ? `UPI/${Date.now().toString().slice(-12)}` : `CASH-${Date.now().toString().slice(-6)}`,
+        paymentDate: nowLabel,
         billedBy: selectedDoctor,
+        receivedFrom: receivedFrom || selectedPatient?.name || '',
         notes: paymentNotes || 'Thank you for visiting.',
-        billSummary: { consultationFee: 1000, treatmentCharges: 1560, total: 2560 }
+        billSummary: { total: totalNum, discount: discountNum, payable: payableNum }
       });
     } else if (selectedRecordType === 'Treatment') {
       addPatientRecord(pId, 'Treatment', {
@@ -78,10 +177,14 @@ export default function PatientRecordUpload() {
         doctor: selectedDoctor,
         doctorDept: selectedDept,
         startDate: billingDate,
-        endDate: '30 May 2025',
+        startedOn: billingDate,
+        endDate: endDateVal,
         status: 'Ongoing',
-        nextFollowUp: '22 May 2025',
-        notes: treatmentNotes
+        nextFollowUp: resolvedFollowUp,
+        notes: treatmentNotes,
+        treatmentNotes: treatmentNotes,
+        lastUpdated: nowLabel,
+        updatedBy: selectedDoctor
       });
     } else if (selectedRecordType === 'Prescriptions') {
       addPatientRecord(pId, 'Prescriptions', {
@@ -89,21 +192,23 @@ export default function PatientRecordUpload() {
         doctor: selectedDoctor,
         doctorDept: selectedDept,
         date: billingDate,
-        time: '10:30 AM',
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         diagnosis: diagnosis,
         icdCode: 'B34.9',
-        followUpDate: '22 May 2025',
+        followUpDate: resolvedFollowUp,
         status: 'Active',
         medications: [{ id: 1, name: 'Tab. Paracetamol 650', dosage: '650mg', frequency: 'Twice a day', duration: '5 Days', instructions: 'After meals' }],
         notes: 'Rest and fluid intake.',
         createdBy: selectedDoctor,
-        lastUpdated: billingDate
+        lastUpdated: nowLabel
       });
     } else if (selectedRecordType === 'Medical Records') {
       addPatientRecord(pId, 'Medical Records', {
         id: `MR-${Math.floor(Math.random() * 9000 + 1000)}`,
         name: reportName,
+        title: reportName,
         type: reportType,
+        category: reportType,
         date: billingDate,
         uploadedBy: selectedDoctor,
         uploadedByDept: selectedDept,
@@ -111,11 +216,17 @@ export default function PatientRecordUpload() {
         status: 'Completed',
         collectedAt: reportBy,
         labResults: [],
-        lastUpdated: billingDate
+        lastUpdated: nowLabel
       });
     }
 
-    navigate('/patient-history');
+    const targetTabMap = {
+      Treatment: 'treatments',
+      Prescriptions: 'prescriptions',
+      'Medical Records': 'records',
+      Billings: 'billing'
+    };
+    navigate('/patient-history', { state: getHistoryBackState(targetTabMap[selectedRecordType]) });
   };
 
   const recordTypeCards = [
@@ -130,7 +241,7 @@ export default function PatientRecordUpload() {
       {/* Page Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
         <button
-          onClick={() => navigate('/patient-history')}
+          onClick={() => navigate('/patient-history', { state: getHistoryBackState() })}
           style={{
             background: 'transparent',
             border: 'none',
@@ -175,12 +286,12 @@ export default function PatientRecordUpload() {
 
         {/* Horizontal Patient Chip Selector */}
         <div style={{ display: 'flex', gap: 10, overflowX: 'auto', paddingBottom: 6 }}>
-          {filteredPatients.slice(0, 6).map(patient => {
+          {visiblePatientChips.map(patient => {
             const isSelected = selectedPatient?.id === patient.id;
             return (
               <div
                 key={patient.id}
-                onClick={() => setSelectedPatient(patient)}
+                onClick={() => handleSelectPatient(patient)}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 10,
                   padding: '8px 14px', borderRadius: 30,
@@ -309,11 +420,29 @@ export default function PatientRecordUpload() {
               </div>
               <div>
                 <label className="form-label">Total Amount (₹) *</label>
-                <input type="text" className="form-input" value={totalAmount} onChange={e => { setTotalAmount(e.target.value); setPayableAmount(e.target.value); }} />
+                <input
+                  type="text"
+                  className="form-input"
+                  value={totalAmount}
+                  onChange={e => {
+                    const nextTotal = e.target.value;
+                    setTotalAmount(nextTotal);
+                    recalculateBilling(nextTotal, discount);
+                  }}
+                />
               </div>
               <div>
                 <label className="form-label">Discount (₹)</label>
-                <input type="text" className="form-input" value={discount} onChange={e => setDiscount(e.target.value)} />
+                <input
+                  type="text"
+                  className="form-input"
+                  value={discount}
+                  onChange={e => {
+                    const nextDiscount = e.target.value;
+                    setDiscount(nextDiscount);
+                    recalculateBilling(totalAmount, nextDiscount);
+                  }}
+                />
               </div>
               <div>
                 <label className="form-label">Payable Amount (₹) *</label>
@@ -488,7 +617,13 @@ export default function PatientRecordUpload() {
               </div>
               <div>
                 <label className="form-label">Follow Up Date (Optional)</label>
-                <input type="text" className="form-input" value="22 May 2025" />
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g. 04 Jan 2027"
+                  value={followUpDate}
+                  onChange={e => setFollowUpDate(e.target.value)}
+                />
               </div>
             </div>
           </div>
@@ -567,7 +702,7 @@ export default function PatientRecordUpload() {
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12 }}>
-          <button className="btn btn--secondary" onClick={() => navigate('/patient-history')}>
+          <button className="btn btn--secondary" onClick={() => navigate('/patient-history', { state: getHistoryBackState() })}>
             Cancel
           </button>
           <button className="btn btn--primary" onClick={handleFormSubmit}>

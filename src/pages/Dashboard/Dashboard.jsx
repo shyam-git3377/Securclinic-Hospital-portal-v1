@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   Users, Calendar as CalendarIcon, Stethoscope, Clock, Eye, ChevronDown, ChevronLeft,
   Activity, Video, CheckCircle2, UserCheck, AlertCircle, Phone, User,
@@ -7,6 +7,7 @@ import {
   Radio, Zap, Building2, PhoneCall, RotateCw
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
+import { toIsoDate } from '../../utils/date';
 
 // Helper: Format short month and day e.g. "17 Sep"
 const formatShortMonthDay = (date) => {
@@ -311,7 +312,9 @@ function getDashboardDataForDate(date) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { appointments, currentUser, patients, setSelectedPatientId } = usePortal();
+  const outletCtx = useOutletContext() || {};
+  const headerSearch = String(outletCtx.searchValue || '').trim().toLowerCase();
+  const { appointments, currentUser, patients, doctors, patientRecords, setSelectedPatientId } = usePortal();
 
   // Helper: Determine dynamic time-of-day greeting & 3D icon period based on current IST hour
   const getTimeOfDayDetails = () => {
@@ -480,8 +483,99 @@ export default function Dashboard() {
     setShowDatePicker(false);
   };
 
-  // Data for currently selected date
-  const dayData = useMemo(() => getDashboardDataForDate(selectedDateObj), [selectedDateObj]);
+  // Merge live PostgreSQL counts and appointments onto the dashboard layout for the selected date
+  const dayData = useMemo(() => {
+    const base = getDashboardDataForDate(selectedDateObj);
+    const pad = (n) => String(n).padStart(2, '0');
+    const selectedIso = `${selectedDateObj.getFullYear()}-${pad(selectedDateObj.getMonth() + 1)}-${pad(selectedDateObj.getDate())}`;
+
+    const liveForDate = (appointments || []).filter(a => toIsoDate(a.date) === selectedIso);
+    const mappedLive = liveForDate.map((apt) => {
+      const matched = (patients || []).find(p => p.id === apt.patientId || p.patientId === apt.patientId || p.name === apt.patient);
+      const pIdKey = matched?.id || apt.patientId || 'P0011';
+      const age = matched?.age || apt.age || '';
+      return {
+        id: apt.id,
+        pIdKey,
+        time: apt.time || '09:30 AM',
+        patient: apt.patient || matched?.name || 'Patient',
+        patientMeta: `PID: ${pIdKey}${age ? ` • ${age} Yrs` : ''}`,
+        doctor: apt.doctor || 'Dr. Arjun Patel',
+        dept: apt.department || apt.dept || 'General Medicine',
+        type: apt.type || 'Consultation',
+        status: apt.status || 'Confirmed',
+        phone: apt.phone || matched?.phone || '',
+      };
+    });
+
+    const filteredLive = headerSearch
+      ? mappedLive.filter(a =>
+          a.patient.toLowerCase().includes(headerSearch) ||
+          a.doctor.toLowerCase().includes(headerSearch) ||
+          a.dept.toLowerCase().includes(headerSearch) ||
+          a.pIdKey.toLowerCase().includes(headerSearch)
+        )
+      : mappedLive;
+
+    const totalApts = liveForDate.length;
+    const completedApts = liveForDate.filter(a => a.status === 'Completed').length;
+    const cancelledApts = liveForDate.filter(a => a.status === 'Cancelled').length;
+    const upcomingApts = Math.max(0, totalApts - completedApts - cancelledApts);
+    const pctDone = totalApts > 0 ? Math.round((completedApts / totalApts) * 100) : 0;
+
+    const allApts = appointments || [];
+    const allRecs = Object.values(patientRecords || {});
+    const allTreatments = allRecs.flatMap(r => r?.treatments || []);
+    const allMedicalRecords = allRecs.flatMap(r => r?.medicalRecords || []);
+    const allPrescriptions = allRecs.flatMap(r => r?.prescriptions || []);
+
+    const hasKeyword = (text, words) => {
+      const lower = String(text || '').toLowerCase();
+      return words.some(w => lower.includes(w));
+    };
+
+    const surgeryCount =
+      allApts.filter(a => hasKeyword(`${a.type} ${a.notes} ${a.reason}`, ['surgery', 'surgical', 'operation'])).length +
+      allTreatments.filter(t => hasKeyword(`${t.name} ${t.condition} ${t.notes} ${t.treatmentNotes}`, ['surgery', 'surgical', 'operation'])).length;
+
+    const biopsyCount =
+      allApts.filter(a => hasKeyword(`${a.type} ${a.notes} ${a.reason}`, ['biopsy'])).length +
+      allTreatments.filter(t => hasKeyword(`${t.name} ${t.condition} ${t.notes} ${t.treatmentNotes}`, ['biopsy'])).length +
+      allMedicalRecords.filter(m => hasKeyword(`${m.title} ${m.category} ${m.summary} ${m.notes}`, ['biopsy'])).length;
+
+    const diagnosisCount =
+      allMedicalRecords.length +
+      allPrescriptions.filter(rx => Boolean(rx.diagnosis)).length;
+
+    const consultationCount = allApts.filter(a =>
+      !hasKeyword(`${a.type} ${a.notes} ${a.reason}`, ['surgery', 'surgical', 'operation', 'biopsy'])
+    ).length;
+
+    return {
+      ...base,
+      card1: {
+        ...base.card1,
+        total: (patients || []).length,
+        surgery: surgeryCount,
+        consultation: String(consultationCount),
+        diagnosis: String(diagnosisCount),
+        biopsy: String(biopsyCount),
+      },
+      card2: {
+        ...base.card2,
+        doctors: (doctors || []).filter(d => d.status !== 'Inactive').length,
+      },
+      card3: {
+        ...base.card3,
+        total: totalApts,
+        completed: completedApts,
+        upcoming: upcomingApts,
+        cancelled: cancelledApts,
+        pctDone,
+      },
+      appointments: filteredLive,
+    };
+  }, [selectedDateObj, appointments, patients, doctors, patientRecords, headerSearch]);
   const isToday = dayData.isToday;
 
   // Page animation trigger - runs on page mount and on every date change
@@ -1680,7 +1774,7 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {dayData.appointments.slice(0, 5).map((apt, idx) => (
+              {dayData.appointments.length > 0 ? dayData.appointments.slice(0, 5).map((apt, idx) => (
                 <tr key={idx} className="appointment-row-hover">
                   <td style={{ whiteSpace: 'nowrap', padding: '14px 16px' }}>
                     <span style={{
@@ -1742,7 +1836,15 @@ export default function Dashboard() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )) : (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '28px 16px', color: '#64748B', fontSize: 13 }}>
+                    {headerSearch
+                      ? `No appointments matching "${outletCtx.searchValue}" for this date.`
+                      : 'No appointments scheduled for this date.'}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>

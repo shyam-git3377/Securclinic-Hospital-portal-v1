@@ -8,8 +8,7 @@
     "build": "vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "backend": "npm --prefix backend start",
-    "backend:dev": "npm --prefix backend run dev"
+    "backend": "uvicorn main:app --reload --port 5000 --app-dir backend"
   },
   "dependencies": {
     "lucide-react": "^1.39.0",

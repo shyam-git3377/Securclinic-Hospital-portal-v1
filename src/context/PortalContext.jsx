@@ -352,7 +352,28 @@ export function PortalProvider({ children }) {
   };
 
   const updateAppointmentStatus = (id, status) => {
+    const targetApt = appointments.find((a) => a.id === id);
     setAppointments((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    if (targetApt?.patientId) {
+      const pid = targetApt.patientId;
+      const targetFull = `${targetApt.date}, ${targetApt.time}`;
+      setPatientRecords((prev) => {
+        const current = prev[pid];
+        if (!current?.overview?.recentAppointments) return prev;
+        let updatedOnce = false;
+        const recent = current.overview.recentAppointments.map((item) => {
+          if (
+            !updatedOnce &&
+            (item.id === id || (!item.id && item.fullDate === targetFull && item.doctor === targetApt.doctor))
+          ) {
+            updatedOnce = true;
+            return { ...item, status };
+          }
+          return item;
+        });
+        return { ...prev, [pid]: { ...current, overview: { ...current.overview, recentAppointments: recent } } };
+      });
+    }
     api
       .updateAppointmentStatus(id, status)
       .catch((err) => console.error('[API] Failed to update appointment status:', err));

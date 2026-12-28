@@ -100,6 +100,8 @@ export default function Doctors() {
     specialization: 'Interventional Cardiology',
     experience: '8',
     consultationFee: '800',
+    rating: '4.8',
+    patients: '0',
     availability: 'Mon - Sat (10:00 AM - 04:00 PM)',
     about: '',
     status: 'Active'
@@ -128,6 +130,8 @@ export default function Doctors() {
       specialization: doc.specialty || doc.department || 'Cardiology',
       experience: doc.experience ? String(doc.experience).replace(/[^0-9]/g, '') : '8',
       consultationFee: doc.consultationFee ? String(doc.consultationFee).replace(/[^0-9]/g, '') : '800',
+      rating: doc.rating !== undefined && doc.rating !== null ? String(doc.rating) : '4.8',
+      patients: doc.patients !== undefined && doc.patients !== null ? String(doc.patients) : '0',
       availability: `${doc.workingDays || 'Mon - Sat'} (${doc.workingHours || '10:00 AM - 04:00 PM'})`,
       about: doc.title || doc.about || 'Senior Specialist with extensive clinical experience.',
       status: doc.status || 'Active'
@@ -182,6 +186,8 @@ export default function Doctors() {
         qualification: doctorForm.qualification || 'MBBS, MD',
         experience: `${doctorForm.experience || 8} Years`,
         consultationFee: doctorForm.consultationFee || '800',
+        rating: doctorForm.rating !== '' ? Math.min(5, Math.max(0, parseFloat(doctorForm.rating) || 0)) : 0,
+        patients: doctorForm.patients !== '' ? Math.max(0, parseInt(doctorForm.patients, 10) || 0) : 0,
         title: doctorForm.about || 'Senior Specialist',
         status: doctorForm.status || 'Active'
       });
@@ -197,6 +203,8 @@ export default function Doctors() {
         qualification: doctorForm.qualification || 'MBBS, MD',
         experience: `${doctorForm.experience || 8} Years`,
         consultationFee: doctorForm.consultationFee || '800',
+        rating: doctorForm.rating !== '' ? Math.min(5, Math.max(0, parseFloat(doctorForm.rating) || 0)) : 0,
+        patients: doctorForm.patients !== '' ? Math.max(0, parseInt(doctorForm.patients, 10) || 0) : 0,
         title: doctorForm.about || 'Consultant Specialist',
         workingDays: 'Mon - Sat',
         status: doctorForm.status || 'Active'
@@ -416,7 +424,7 @@ export default function Doctors() {
                   setDoctorForm({
                     fullName: '', email: '', phone: '', dob: '1985-06-15', gender: 'Male',
                     qualification: '', department: 'Cardiology', specialization: 'Interventional Cardiology',
-                    experience: '8', consultationFee: '800', availability: 'Mon - Sat (10:00 AM - 04:00 PM)',
+                    experience: '8', consultationFee: '800', rating: '4.8', patients: '0', availability: 'Mon - Sat (10:00 AM - 04:00 PM)',
                     about: '', status: 'Active'
                   });
                   setMode('create');
@@ -1134,6 +1142,37 @@ export default function Doctors() {
                       />
                     </div>
                   </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 10 }}>
+                    <div>
+                      <label className="form-label" style={{ fontSize: 11.5, marginBottom: 4 }}>Rating (0 - 5)</label>
+                      <input
+                        className="form-input"
+                        type="number"
+                        min="0"
+                        max="5"
+                        step="0.1"
+                        style={{ height: 36, fontSize: 12.5 }}
+                        placeholder="e.g. 4.8"
+                        value={doctorForm.rating}
+                        onChange={e => setDoctorForm({ ...doctorForm, rating: e.target.value })}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="form-label" style={{ fontSize: 11.5, marginBottom: 4 }}>Total Patients</label>
+                      <input
+                        className="form-input"
+                        type="number"
+                        min="0"
+                        step="1"
+                        style={{ height: 36, fontSize: 12.5 }}
+                        placeholder="e.g. 120"
+                        value={doctorForm.patients}
+                        onChange={e => setDoctorForm({ ...doctorForm, patients: e.target.value })}
+                      />
+                    </div>
+                  </div>
                 </div>
 
                 {/* Section 3: Additional Information */}
@@ -1500,13 +1539,13 @@ export default function Doctors() {
               <div style={{ background: '#FFFFFF', borderRadius: 12, border: '1px solid #E2E8F0', padding: '6px 4px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
                 <div style={{ fontSize: 8.5, color: '#64748B', fontWeight: 700, letterSpacing: '0.4px' }}>RATING</div>
                 <div style={{ fontSize: 12, fontWeight: 800, color: '#0F172A', marginTop: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 3 }}>
-                  <Star size={11} fill="#F59E0B" color="#F59E0B" /> {selectedDoctorForView.rating || '4.8'}
+                  <Star size={11} fill="#F59E0B" color="#F59E0B" /> {selectedDoctorForView.rating ?? '—'}
                 </div>
               </div>
               <div style={{ background: '#FFFFFF', borderRadius: 12, border: '1px solid #E2E8F0', padding: '6px 4px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
                 <div style={{ fontSize: 8.5, color: '#64748B', fontWeight: 700, letterSpacing: '0.4px' }}>PATIENTS</div>
                 <div style={{ fontSize: 12, fontWeight: 800, color: '#0F172A', marginTop: 1 }}>
-                  {selectedDoctorForView.patients || '312'}
+                  {selectedDoctorForView.patients ?? 0}
                 </div>
               </div>
               <div style={{ background: '#FFFFFF', borderRadius: 12, border: '1px solid #E2E8F0', padding: '6px 4px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>

@@ -5,10 +5,11 @@ import {
   Share2, ArrowRight, Eye, Download, ChevronLeft, ChevronRight, ChevronDown,
   CheckCircle2, XCircle, AlertCircle, FileText, Printer, MapPin, Phone,
   Sliders, Info, UserCheck, X, Stethoscope, Building2, PhoneCall, Sparkles, RotateCw, Lightbulb,
-  Mail, Droplet, Activity, HeartPulse
+  Mail, Droplet, Activity, HeartPulse, Tag
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import SelectDropdown from '../../components/ui/SelectDropdown';
+import { toIsoDate, getTodayIso } from '../../utils/date';
 
 // 1. Plain Avatar Component (Matching Image 4: Minimalist Head Circle + Rounded Pill Body on White)
 function PlainAvatar({ size = 80, color = '#94A3B8' }) {
@@ -75,7 +76,7 @@ function BoyAvatar({ size = 85, hairColor = '#64748B', faceColor = '#FFFFFF', sh
 export default function Appointments() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { patients, doctors, appointments, addAppointment, setSelectedPatientId, patientRecords } = usePortal();
+  const { patients, doctors, departments, appointments, addAppointment, updateAppointmentStatus, setSelectedPatientId, patientRecords } = usePortal();
 
   // Top Tabs: 'book' | 'today' | 'upcoming'
   const [topTab, setTopTab] = useState(() => location.state?.tab || 'book');
@@ -288,8 +289,9 @@ export default function Appointments() {
       return;
     }
     const docObj = doctors.find(d => d.name === docName);
-    if (docObj && docObj.specialty) {
-      setSelectedDept(docObj.specialty);
+    const docDept = docObj?.department || docObj?.specialty;
+    if (docDept) {
+      setSelectedDept(docDept);
     }
   };
 
@@ -300,8 +302,9 @@ export default function Appointments() {
       return;
     }
     const docObj = doctors.find(d => d.name === selectedDoctor);
-    if (!docObj || docObj.specialty !== deptName) {
-      const matchingDoc = doctors.find(d => d.specialty === deptName);
+    const currentDocDept = docObj?.department || docObj?.specialty;
+    if (!docObj || currentDocDept !== deptName) {
+      const matchingDoc = doctors.find(d => (d.department || d.specialty) === deptName);
       if (matchingDoc) {
         setSelectedDoctor(matchingDoc.name);
       } else {
@@ -361,6 +364,7 @@ export default function Appointments() {
       time: selectedSlot,
       type: apptType.includes('Follow-up') ? 'Follow-up' : 'Consultation',
       status: 'Confirmed',
+      reason: reason,
       notes: notes
     });
     setSelectedPatientId(ptId);
@@ -564,8 +568,50 @@ export default function Appointments() {
     }
   ];
 
-  // If appointments were passed from Dashboard, prioritize them; otherwise baseline list
+  // Format YYYY-MM-DD cleanly for display (e.g. "28 Dec 2026")
+  const formatAptDate = (d) => {
+    if (!d) return '';
+    const parsed = new Date(d);
+    if (isNaN(parsed.getTime())) return String(d);
+    return parsed.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  };
+  const todayIso = getTodayIso();
+
+  const mapLiveAppt = (apt) => {
+    const matchedPatient = (patients || []).find(p => p.id === apt.patientId || p.patientId === apt.patientId || p.name === apt.patient);
+    const pIdKey = matchedPatient?.id || apt.patientId || 'P0011';
+    const pid = apt.pid || matchedPatient?.patientId || pIdKey;
+    const age = matchedPatient?.age || apt.age || '';
+    const dept = apt.department || apt.dept || 'General Medicine';
+    const status = apt.status || 'Confirmed';
+    const type = apt.type || 'Consultation';
+    return {
+      id: apt.id,
+      patient: apt.patient || matchedPatient?.name || 'Patient',
+      pid,
+      pIdKey,
+      patientMeta: `PID: ${pIdKey}${age ? ` • ${age} Yrs` : ''}`,
+      phone: apt.phone || matchedPatient?.phone || '',
+      doctor: apt.doctor || 'Dr. Arjun Patel',
+      doctorDept: dept,
+      dept,
+      type,
+      typeColor: type === 'Telephonic' ? '#8B5CF6' : type === 'AI Agents' ? '#EC4899' : '#1468EA',
+      time: apt.time || '09:30 AM',
+      date: apt.date || todayIso,
+      dateTime: `${formatAptDate(apt.date || todayIso)} ${apt.time || ''}`.trim(),
+      status,
+      statusColor: status === 'Live' ? '#7C3AED' : status === 'Confirmed' ? '#7C3AED' : status === 'Cancelled' || status === 'Waiting' ? '#64748B' : '#1468EA',
+      age,
+      gender: matchedPatient?.gender || apt.gender || '',
+      notes: apt.notes || apt.reason || `${type} consultation with ${apt.doctor || 'Doctor'} in ${dept}.`
+    };
+  };
+
+  // Use live PostgreSQL appointments for Today's tab (with navigation state fallback if present)
   const todayApptsList = useMemo(() => {
+    const liveToday = (appointments || []).filter(a => toIsoDate(a.date) === todayIso).map(mapLiveAppt);
+    if (liveToday.length > 0) return liveToday;
     if (location.state?.appointments && Array.isArray(location.state.appointments) && location.state.appointments.length > 0) {
       return location.state.appointments.map((apt, idx) => ({
         id: `DASH-APT-${idx + 1}`,
@@ -586,36 +632,15 @@ export default function Appointments() {
       }));
     }
     return baselineTodayAppts;
-  }, [location.state?.appointments]);
+  }, [appointments, patients, location.state?.appointments]);
 
-  // Sample Upcoming Appointments matching system patients
-  const upcomingApptsList = [
-    {
-      id: 'APT-201', patient: 'Shyam Sundar', pid: 'PT-2026-8801', pIdKey: 'P0011', age: 23,
-      doctor: 'Dr. Arjun Patel', doctorDept: 'Cardiology', type: 'Walk-in',
-      dateTime: '16 May 2025 09:30 AM', status: 'Scheduled', statusColor: '#1468EA'
-    },
-    {
-      id: 'APT-202', patient: 'Gowtham', pid: 'PT-2026-2994', pIdKey: 'P0012', age: 25,
-      doctor: 'Dr. Kiran Mehta', doctorDept: 'General Medicine', type: 'Telephonic',
-      dateTime: '16 May 2025 10:30 AM', status: 'Confirmed', statusColor: '#7C3AED'
-    },
-    {
-      id: 'APT-203', patient: 'Abdul', pid: 'PT-2026-6330', pIdKey: 'P0017', age: 22,
-      doctor: 'Dr. Kiran Mehta', doctorDept: 'General Medicine', type: 'AI Agents',
-      dateTime: '16 May 2025 11:30 AM', status: 'Scheduled', statusColor: '#1468EA'
-    },
-    {
-      id: 'APT-204', patient: 'Mahesh', pid: 'PT-2026-7440', pIdKey: 'P0018', age: 39,
-      doctor: 'Dr. Rahul Verma', doctorDept: 'Orthopedics', type: 'Walk-in',
-      dateTime: '17 May 2025 02:00 PM', status: 'Scheduled', statusColor: '#1468EA'
-    },
-    {
-      id: 'APT-205', patient: 'Pavithra', pid: 'PT-2026-4105', pIdKey: 'P0015', age: 29,
-      doctor: 'Dr. Kavita Singh', doctorDept: 'Gynecology', type: 'Follow-up',
-      dateTime: '18 May 2025 10:00 AM', status: 'Confirmed', statusColor: '#7C3AED'
-    }
-  ];
+  // Use live PostgreSQL appointments for Upcoming tab (non-cancelled future/today appointments first, falling back to all live appointments)
+  const upcomingApptsList = useMemo(() => {
+    const live = (appointments || []).filter(a => a.status !== 'Cancelled' && a.status !== 'Completed');
+    const upcomingOnly = live.filter(a => !a.date || toIsoDate(a.date) >= todayIso);
+    const chosen = upcomingOnly.length > 0 ? upcomingOnly : live;
+    return chosen.map(mapLiveAppt);
+  }, [appointments, patients]);
 
   return (
     <div className="page-content" style={{ padding: '10px 24px 14px 24px', height: 'calc(100vh - 20px)', overflow: 'hidden', display: 'flex', flexDirection: 'column', gap: 6, boxSizing: 'border-box', position: 'relative' }}>
@@ -1393,15 +1418,12 @@ export default function Appointments() {
                             placeholder="-- Choose Department --"
                             value={selectedDept}
                             onChange={e => handleDeptChange(e.target.value)}
-                            options={[
-                              { value: 'Cardiology', label: 'Cardiology' },
-                              { value: 'General Medicine', label: 'General Medicine' },
-                              { value: 'Orthopedics', label: 'Orthopedics' },
-                              { value: 'Pediatrics', label: 'Pediatrics' },
-                              { value: 'Gynecology', label: 'Gynecology' },
-                              { value: 'Neurology', label: 'Neurology' },
-                              { value: 'Dermatology', label: 'Dermatology' }
-                            ]}
+                            options={Array.from(
+                              new Set([
+                                ...(departments || []).filter(d => d.status !== 'Inactive').map(d => d.name),
+                                ...(doctors || []).map(d => d.department || d.specialty),
+                              ].filter(Boolean))
+                            ).map(name => ({ value: name, label: name }))}
                           />
                         </div>
 
@@ -1499,7 +1521,7 @@ export default function Appointments() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 <Stethoscope size={13} color="#8B5CF6" style={{ flexShrink: 0 }} />
                                 <span>
-                                  Doctor: <strong style={{ color: '#0F172A', fontWeight: 700 }}>{selectedDoctor?.name || 'Dr. Arjun Patel'}</strong> <span style={{ color: '#7C3AED', fontWeight: 600 }}>({selectedDept})</span>
+                                  Doctor: <strong style={{ color: '#0F172A', fontWeight: 700 }}>{selectedDoctor || 'Dr. Arjun Patel'}</strong> <span style={{ color: '#7C3AED', fontWeight: 600 }}>({selectedDept})</span>
                                 </span>
                               </div>
 
@@ -2034,9 +2056,25 @@ export default function Appointments() {
                 <div style={{ background: '#F8FAFC', padding: '9px 11px', borderRadius: 10, border: '1px solid #E2E8F0' }}>
                   <div style={{ fontSize: 10, color: '#64748B', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.4px' }}>Status</div>
                   <div style={{ marginTop: 4 }}>
-                    <span className={`badge badge--${viewingAppt.status === 'Live' || viewingAppt.status === 'Confirmed' ? 'success' : viewingAppt.status === 'Cancelled' ? 'danger' : 'primary'}`} style={{ fontSize: 10.5, padding: '2px 8px' }}>
-                      ● {viewingAppt.status}
-                    </span>
+                    <select
+                      aria-label="Update appointment status"
+                      value={viewingAppt.status}
+                      onChange={(e) => {
+                        const newStatus = e.target.value;
+                        updateAppointmentStatus(viewingAppt.id, newStatus);
+                        setViewingAppt((prev) => (prev ? { ...prev, status: newStatus } : prev));
+                      }}
+                      style={{
+                        fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 8,
+                        border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#1468EA',
+                        cursor: 'pointer', fontFamily: 'inherit', width: '100%'
+                      }}
+                    >
+                      <option value="Confirmed">Confirmed</option>
+                      <option value="Pending">Pending</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Cancelled">Cancelled</option>
+                    </select>
                   </div>
                 </div>
               </div>
@@ -2213,10 +2251,10 @@ export default function Appointments() {
                     <Clock size={11} color="#1468EA" /> Last Visit
                   </div>
                   <div style={{ fontSize: 11.5, fontWeight: 700, color: '#0F172A', marginTop: 2 }}>
-                    {viewingPatientModal.lastVisit || '04 Sep 2026'}
+                    {viewingPatientModal.lastVisit || '—'}
                   </div>
                   <div style={{ fontSize: 10, color: '#64748B', fontWeight: 500 }}>
-                    {patientRecords?.[viewingPatientModal.id]?.overview?.totalVisits || 7} Total Visits
+                    {patientRecords?.[viewingPatientModal.id]?.overview?.totalVisits ?? 0} Total Visits
                   </div>
                 </div>
 
@@ -2237,10 +2275,12 @@ export default function Appointments() {
                     <HeartPulse size={11} color="#1468EA" /> Vitals
                   </div>
                   <div style={{ fontSize: 11.5, fontWeight: 700, color: '#0F172A', marginTop: 2 }}>
-                    {patientRecords?.[viewingPatientModal.id]?.overview?.analytics?.recoveryScore || '94%'} Score
+                    {patientRecords?.[viewingPatientModal.id]?.overview?.analytics?.recoveryScore
+                      ? `${patientRecords[viewingPatientModal.id].overview.analytics.recoveryScore} Score`
+                      : 'Not recorded'}
                   </div>
                   <div style={{ fontSize: 10, color: '#64748B', fontWeight: 500 }}>
-                    BP 118/76 • SpO2 98%
+                    {patientRecords?.[viewingPatientModal.id]?.overview?.vitals || 'No vitals logged yet'}
                   </div>
                 </div>
               </div>
@@ -2249,16 +2289,16 @@ export default function Appointments() {
               <div style={{ background: '#F8FAFC', padding: '8px 10px', borderRadius: 8, border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 11 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#0F172A', fontWeight: 600 }}>
-                    <Phone size={11} color="#1468EA" /> {viewingPatientModal.phone || '+91 63023 28008'}
+                    <Phone size={11} color="#1468EA" /> {viewingPatientModal.phone || '—'}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#64748B' }}>
-                    <Mail size={11} color="#64748B" /> {viewingPatientModal.email || 'patient@hospital.com'}
+                    <Mail size={11} color="#64748B" /> {viewingPatientModal.email || '—'}
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 10.5, color: '#475569' }}>
                   <MapPin size={11} color="#94A3B8" style={{ flexShrink: 0 }} />
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {viewingPatientModal.address || '45, Hospital Road, T. Nagar, Chennai - 600017'}
+                    {viewingPatientModal.address || '—'}
                   </span>
                 </div>
               </div>
@@ -2270,7 +2310,10 @@ export default function Appointments() {
                 display: 'flex', alignItems: 'center', gap: 6
               }}>
                 <FileText size={12} color="#1468EA" style={{ flexShrink: 0 }} />
-                <span>Patient Shyam Sundar undergoing cardiac & vital recovery. BP 118/76 stable.</span>
+                <span>
+                  {patientRecords?.[viewingPatientModal.id]?.overview?.quickSummary?.[0] ||
+                    `Patient ${viewingPatientModal.name} — ${viewingPatientModal.condition || 'No clinical summary recorded yet.'}`}
+                </span>
               </div>
             </div>
 

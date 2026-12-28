@@ -5,6 +5,7 @@ import {
   Building2, PhoneCall, RotateCw, Sparkles
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
+import { toIsoDate } from '../../utils/date';
 
 // Helper: Render appointment type with custom icon and colors
 const renderTypeBadge = (type) => {
@@ -185,7 +186,7 @@ const formatButtonLabel = (date) => {
 export default function AllAppointments() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { patients, setSelectedPatientId } = usePortal();
+  const { patients, appointments, setSelectedPatientId } = usePortal();
 
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'completed' | 'cancelled'
   const [searchQuery, setSearchQuery] = useState('');
@@ -264,13 +265,42 @@ export default function AllAppointments() {
     setShowDatePicker(false);
   };
 
-  // Appointments dynamically generated/filtered as per the selected date
+  // Build display list directly from live PostgreSQL appointments
   const displayApptsList = useMemo(() => {
-    if (selectedDate) {
-      return getAppointmentsForDate(selectedDate);
+    const pad = (n) => String(n).padStart(2, '0');
+    const selectedIso = selectedDate
+      ? `${selectedDate.getFullYear()}-${pad(selectedDate.getMonth() + 1)}-${pad(selectedDate.getDate())}`
+      : null;
+
+    const liveMapped = (appointments || []).map((apt) => {
+      const matched = (patients || []).find(p => p.id === apt.patientId || p.patientId === apt.patientId || p.name === apt.patient);
+      const pIdKey = matched?.id || apt.patientId || '';
+      const age = matched?.age || apt.age || '';
+      const gender = matched?.gender || apt.gender || '';
+      const metaParts = [age ? `${age} Y` : '', gender].filter(Boolean);
+      const status = apt.status || 'Confirmed';
+      return {
+        id: apt.id,
+        date: apt.date || '',
+        time: apt.time || '09:30 AM',
+        patient: apt.patient || matched?.name || 'Patient',
+        patientMeta: metaParts.length > 0 ? metaParts.join(', ') : (matched?.patientId || pIdKey),
+        pIdKey,
+        doctor: apt.doctor || 'Doctor',
+        dept: apt.department || apt.dept || 'General Medicine',
+        type: apt.type || 'Consultation',
+        status,
+        rawStatus: status,
+        statusColor: status === 'Completed' ? '#7C3AED' : status === 'Cancelled' ? '#64748B' : status === 'Pending' ? '#D97706' : '#1468EA',
+        phone: apt.phone || matched?.phone || '',
+      };
+    });
+
+    if (selectedIso) {
+      return liveMapped.filter(a => toIsoDate(a.date) === selectedIso);
     }
-    return defaultAllApptsList;
-  }, [selectedDate]);
+    return liveMapped;
+  }, [appointments, patients, selectedDate]);
 
   // Tab & search filtering
   const filteredAppts = displayApptsList.filter(a => {
@@ -703,9 +733,10 @@ export default function AllAppointments() {
                   <td>
                     <span style={{
                       padding: '4px 10px', borderRadius: 20, fontSize: 12, fontWeight: 600,
-                      background: apt.status === 'Completed' ? '#F5F3FF' : apt.status === 'Cancelled' ? '#F1F5F9' : '#EFF6FF',
-                      border: apt.status === 'Completed' ? '1px solid #DDD6FE' : apt.status === 'Cancelled' ? '1px solid #E2E8F0' : '1px solid #BFDBFE',
-                      color: apt.status === 'Completed' ? '#7C3AED' : apt.status === 'Cancelled' ? '#64748B' : '#1468EA'
+                      display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap',
+                      background: apt.status === 'Completed' ? '#F5F3FF' : apt.status === 'Cancelled' ? '#F1F5F9' : apt.status === 'Pending' ? '#FEF3C7' : '#EFF6FF',
+                      border: apt.status === 'Completed' ? '1px solid #DDD6FE' : apt.status === 'Cancelled' ? '1px solid #E2E8F0' : apt.status === 'Pending' ? '1px solid #FDE68A' : '1px solid #BFDBFE',
+                      color: apt.status === 'Completed' ? '#7C3AED' : apt.status === 'Cancelled' ? '#64748B' : apt.status === 'Pending' ? '#D97706' : '#1468EA'
                     }}>
                       ● {apt.status}
                     </span>

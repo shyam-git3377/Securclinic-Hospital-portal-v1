@@ -225,7 +225,10 @@ export default function Registration() {
     gender: '',
     email: '',
     address: '',
-    blood: ''
+    blood: '',
+    allergies: '',
+    emergencyContactName: '',
+    emergencyPhone: ''
   });
 
   const generatedPatientId = 'PT-2025-1062';
@@ -343,7 +346,10 @@ export default function Registration() {
       gender: newPatientForm.gender,
       email: newPatientForm.email.trim() || 'Not Provided',
       address: newPatientForm.address.trim(),
-      blood: newPatientForm.blood || 'Not Specified'
+      blood: newPatientForm.blood || 'Not Specified',
+      allergies: newPatientForm.allergies.trim() || 'None',
+      ...(newPatientForm.emergencyContactName.trim() ? { emergencyContactName: newPatientForm.emergencyContactName.trim() } : {}),
+      ...(newPatientForm.emergencyPhone.trim() ? { emergencyPhone: `+91 ${newPatientForm.emergencyPhone.replace('+91', '').trim()}` } : {})
     });
 
     setSelectedPatientId(created.id);
@@ -368,7 +374,10 @@ export default function Registration() {
       gender: '',
       email: '',
       address: '',
-      blood: ''
+      blood: '',
+      allergies: '',
+      emergencyContactName: '',
+      emergencyPhone: ''
     });
   };
 
@@ -651,6 +660,36 @@ export default function Registration() {
                     placeholder="Enter street address, area, city, pincode..."
                     value={newPatientForm.address}
                     onChange={e => setNewPatientForm({ ...newPatientForm, address: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label className="form-label" style={{ fontSize: 11.5 }}>Allergies (Optional)</label>
+                  <input
+                    type="text" className="form-input" style={{ padding: '8px 12px', fontSize: 13 }}
+                    placeholder="e.g. Penicillin, Dust, None"
+                    value={newPatientForm.allergies}
+                    onChange={e => setNewPatientForm({ ...newPatientForm, allergies: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label className="form-label" style={{ fontSize: 11.5 }}>Emergency Contact Name (Optional)</label>
+                  <input
+                    type="text" className="form-input" style={{ padding: '8px 12px', fontSize: 13 }}
+                    placeholder="e.g. Subhashini (Mother)"
+                    value={newPatientForm.emergencyContactName}
+                    onChange={e => setNewPatientForm({ ...newPatientForm, emergencyContactName: e.target.value })}
+                  />
+                </div>
+
+                <div style={{ gridColumn: 'span 2' }}>
+                  <label className="form-label" style={{ fontSize: 11.5 }}>Emergency Contact Phone (Optional)</label>
+                  <input
+                    type="tel" className="form-input" style={{ padding: '8px 12px', fontSize: 13 }}
+                    placeholder="Enter emergency phone number..."
+                    value={newPatientForm.emergencyPhone}
+                    onChange={e => setNewPatientForm({ ...newPatientForm, emergencyPhone: e.target.value })}
                   />
                 </div>
               </div>
