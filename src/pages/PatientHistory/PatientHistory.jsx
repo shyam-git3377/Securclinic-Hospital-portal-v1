@@ -3,9 +3,11 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import {
   Search, Eye, Plus, Download, Printer, ChevronLeft, Filter, Phone, Mail,
   MapPin, CheckCircle2, ChevronRight, FileText, Calendar, Activity, Pill,
-  DollarSign, Shield, HeartPulse, Stethoscope, AlertCircle, Send, MessageSquare, MessageCircle
+  DollarSign, Shield, HeartPulse, Stethoscope, AlertCircle, Send, MessageSquare, MessageCircle, RotateCcw
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
+import SelectDropdown from '../../components/ui/SelectDropdown';
+import { toIsoDate, getTodayIso, formatDisplayDate } from '../../utils/date';
 
 const WhatsAppIcon = ({ size = 14, color = "currentColor", style }) => (
   <svg
@@ -23,11 +25,27 @@ const WhatsAppIcon = ({ size = 14, color = "currentColor", style }) => (
 export default function PatientHistory() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { patients, selectedPatientId, setSelectedPatientId, patientRecords } = usePortal();
+  const { patients, appointments, selectedPatientId, setSelectedPatientId, patientRecords } = usePortal();
 
   // Mode: 'list' (all patients) or 'detail' (selected patient)
   const [mode, setMode] = useState(location.state?.mode || 'list');
   const [searchPatientText, setSearchPatientText] = useState('');
+  const [genderFilter, setGenderFilter] = useState('All Genders');
+  const [bloodFilter, setBloodFilter] = useState('All Blood Groups');
+  const [apptStatusFilter, setApptStatusFilter] = useState('All Status');
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 10;
+
+  const handleResetFilters = () => {
+    setSearchPatientText('');
+    setGenderFilter('All Genders');
+    setBloodFilter('All Blood Groups');
+    setApptStatusFilter('All Status');
+    setCurrentPage(1);
+  };
+
+  // Active tab inside patient view: 'overview' | 'treatments' | 'prescriptions' | 'records' | 'billing'
+  const [activeTab, setActiveTab] = useState(location.state?.activeTab || 'overview');
 
   useEffect(() => {
     if (location.state?.mode) {
@@ -39,7 +57,7 @@ export default function PatientHistory() {
     if (location.state?.activeTab) {
       setActiveTab(location.state.activeTab);
     }
-  }, [location.state]);
+  }, [location.state, setSelectedPatientId]);
 
   // Selected Patient state with multi-property lookup
   const selectedPatient = (patients && patients.length > 0)
@@ -49,10 +67,7 @@ export default function PatientHistory() {
         (p.name && selectedPatientId && p.name.toLowerCase().includes(selectedPatientId.toLowerCase())))
       ) || patients[0])
     : null;
-  const pIdKey = selectedPatient?.id || 'P0011';
-
-  // Active tab inside patient view: 'overview' | 'treatments' | 'prescriptions' | 'records' | 'billing'
-  const [activeTab, setActiveTab] = useState(location.state?.activeTab || 'overview');
+  const pIdKey = selectedPatient?.id || '';
 
   // Sub-detail states inside tabs
   const [viewingTreatment, setViewingTreatment] = useState(null);
@@ -78,6 +93,16 @@ export default function PatientHistory() {
     setTimeout(() => {
       setShareNotification(null);
     }, 3500);
+  };
+
+  const handleOpenRecordPdf = (recordType, recordItem) => {
+    const pid = selectedPatient?.id || pIdKey;
+    const recId = recordItem?.id || recordItem?.invoiceNumber;
+    if (!pid || !recId) return;
+    const url = recordType === 'prescription'
+      ? `/api/prescription-pdf/${encodeURIComponent(pid)}/${encodeURIComponent(recId)}`
+      : `/api/record-pdf/${encodeURIComponent(pid)}/${encodeURIComponent(recordType)}/${encodeURIComponent(recId)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   // Synchronized Tab Switching Flow across Doctor Detail Views
@@ -106,8 +131,9 @@ export default function PatientHistory() {
     }
   };
 
-  // Dynamic records for selected patient from PortalContext or default mock records
-  const currentPData = patientRecords[pIdKey] || patientRecords['P0011'];
+  // Dynamic records for selected patient (never fall back to another patient's record)
+  const emptyPatientRecord = { overview: {}, treatments: [], prescriptions: [], medicalRecords: [], billings: [] };
+  const currentPData = (pIdKey && patientRecords[pIdKey]) ? patientRecords[pIdKey] : emptyPatientRecord;
 
   const defaultAnalytics = {
     recoveryScore: '94%',
@@ -128,12 +154,111 @@ export default function PatientHistory() {
   const healthChartPoints = overviewAnalytics.chartPoints || defaultAnalytics.chartPoints;
   const activeChartPoint = (chartHoverIndex !== null && healthChartPoints && healthChartPoints[chartHoverIndex]) ? healthChartPoints[chartHoverIndex] : null;
 
-  const filteredPatients = (patients || []).filter(p =>
-    p?.name?.toLowerCase().includes(searchPatientText.toLowerCase()) ||
-    (p?.patientId && p.patientId.toLowerCase().includes(searchPatientText.toLowerCase())) ||
-    (p?.phone && p.phone.includes(searchPatientText)) ||
-    (searchPatientText.toLowerCase().includes('shyam') && p?.name?.toLowerCase().includes('shyam'))
+  const patientLiveAppointments = (appointments || []).filter(a =>
+    selectedPatient && (
+      a.patientId === selectedPatient.id ||
+      a.patientId === selectedPatient.patientId ||
+      (a.patient && selectedPatient.name && a.patient.toLowerCase() === selectedPatient.name.toLowerCase())
+    )
   );
+  const hasRealClinicalActivity = Boolean(
+    patientLiveAppointments.length > 0 ||
+    (currentPData?.overview?.recentAppointments || []).length > 0 ||
+    (currentPData?.treatments || []).length > 0 ||
+    (currentPData?.prescriptions || []).length > 0 ||
+    (currentPData?.medicalRecords || []).length > 0 ||
+    (currentPData?.billings || []).length > 0
+  );
+  const realTotalAppointments = hasRealClinicalActivity
+    ? Math.max(Number(currentPData?.overview?.totalAppointments || 0), patientLiveAppointments.length)
+    : 0;
+  const realDoctorsVisitedList = hasRealClinicalActivity
+    ? (currentPData?.overview?.doctorsVisitedList || [])
+    : [];
+  const realDoctorsVisitedCount = hasRealClinicalActivity
+    ? (currentPData?.overview?.doctorsVisited ?? realDoctorsVisitedList.length)
+    : 0;
+  const realTotalVisits = hasRealClinicalActivity
+    ? (currentPData?.overview?.totalVisits ?? (currentPData?.treatments || []).length)
+    : 0;
+  const realLastVisit = hasRealClinicalActivity
+    ? (currentPData?.overview?.lastVisit || selectedPatient?.lastVisit || '')
+    : '';
+  const realLastDoctor = hasRealClinicalActivity
+    ? (currentPData?.overview?.lastDoctor || realDoctorsVisitedList[0]?.name || '')
+    : '';
+
+  const getNextAppointmentForPatient = (p) => {
+    const todayIso = getTodayIso();
+    const candidates = [];
+
+    (appointments || [])
+      .filter(a => (a.patientId === p.id || a.patientId === p.patientId || a.patient === p.name) && a.status !== 'Cancelled' && a.status !== 'Completed')
+      .filter(a => a.date && toIsoDate(a.date) >= todayIso)
+      .forEach(a => candidates.push({
+        iso: toIsoDate(a.date),
+        date: a.date,
+        doctor: a.doctor || '—',
+      }));
+
+    const rec = patientRecords?.[p.id];
+    (rec?.treatments || []).forEach(t => {
+      const fDate = t.nextFollowUp;
+      if (!fDate || String(fDate).toLowerCase() === 'completed') return;
+      const iso = toIsoDate(fDate);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= todayIso) {
+        candidates.push({ iso, date: fDate, doctor: `${t.doctor || '—'} (Follow-up)` });
+      }
+    });
+    (rec?.prescriptions || []).forEach(rx => {
+      const fDate = rx.followUpDate;
+      if (!fDate || String(fDate).toLowerCase() === 'completed') return;
+      const iso = toIsoDate(fDate);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(iso) && iso >= todayIso) {
+        candidates.push({ iso, date: fDate, doctor: `${rx.doctor || '—'} (Follow-up)` });
+      }
+    });
+
+    candidates.sort((a, b) => a.iso.localeCompare(b.iso));
+    return candidates[0] || null;
+  };
+
+  const bloodGroupOptions = [
+    'All Blood Groups',
+    ...Array.from(new Set([
+      'A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-',
+      ...(patients || []).map(p => p?.blood).filter(b => b && b !== 'Not Specified')
+    ]))
+  ];
+
+  const filteredPatients = (patients || []).filter(p => {
+    const q = searchPatientText.toLowerCase();
+    const matchSearch =
+      !q ||
+      p?.name?.toLowerCase().includes(q) ||
+      (p?.patientId && p.patientId.toLowerCase().includes(q)) ||
+      (p?.phone && p.phone.includes(searchPatientText)) ||
+      (q.includes('shyam') && p?.name?.toLowerCase().includes('shyam'));
+    const matchGender =
+      genderFilter === 'All Genders' ||
+      (p?.gender && p.gender.toLowerCase() === genderFilter.toLowerCase());
+    const matchBlood =
+      bloodFilter === 'All Blood Groups' ||
+      (p?.blood && p.blood.toUpperCase() === bloodFilter.toUpperCase());
+    const nextApt = getNextAppointmentForPatient(p);
+    const matchStatus =
+      apptStatusFilter === 'All Status' ||
+      (apptStatusFilter === 'Active' && (p?.status || 'Active') === 'Active') ||
+      (apptStatusFilter === 'Upcoming Appointment' && Boolean(nextApt)) ||
+      (apptStatusFilter === 'No Upcoming' && !nextApt);
+    return matchSearch && matchGender && matchBlood && matchStatus;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filteredPatients.length / itemsPerPage));
+  const validCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (validCurrentPage - 1) * itemsPerPage;
+  const endIndex = Math.min(startIndex + itemsPerPage, filteredPatients.length);
+  const paginatedPatients = filteredPatients.slice(startIndex, endIndex);
 
   return (
     <div className="page-content" style={{ padding: '24px 32px' }}>
@@ -206,7 +331,13 @@ export default function PatientHistory() {
         {mode === 'detail' && (
           <button
             className="btn btn--primary"
-            onClick={() => navigate('/patient-records/upload', { state: { patientId: selectedPatient?.id || selectedPatient?.patientId } })}
+            onClick={() => {
+              const targetId = selectedPatient?.id || selectedPatient?.patientId;
+              if (selectedPatient?.id) {
+                setSelectedPatientId(selectedPatient.id);
+              }
+              navigate('/patient-records/upload', { state: { patientId: targetId } });
+            }}
           >
             <Plus size={16} /> Upload Record
           </button>
@@ -215,20 +346,93 @@ export default function PatientHistory() {
 
       {/* MODE 1: PATIENT HISTORY LIST TABLE */}
       {mode === 'list' && (
-        <div className="card">
-          <div style={{ padding: '16px 24px', borderBottom: '1px solid #F1F5F9', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div className="header-search" style={{ width: 340 }}>
-              <Search size={14} className="header-search__icon" />
-              <input
-                type="text"
-                className="header-search__input"
-                placeholder="Search patient by name, phone or ID..."
-                value={searchPatientText}
-                onChange={e => setSearchPatientText(e.target.value)}
-              />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {/* Filter Bar (matching Doctors Profile pattern) */}
+          <div className="card" style={{ padding: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 1fr auto', gap: 12, alignItems: 'center' }}>
+              <div className="header-search" style={{ width: '100%', maxWidth: '100%' }}>
+                <Search size={14} className="header-search__icon" />
+                <input
+                  type="text"
+                  className="header-search__input"
+                  placeholder="Search patient by name, phone or ID..."
+                  value={searchPatientText}
+                  onChange={e => {
+                    setSearchPatientText(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                />
+              </div>
+
+              <div style={{ width: '100%' }}>
+                <SelectDropdown
+                  size="small"
+                  value={genderFilter}
+                  onChange={e => {
+                    setGenderFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  options={[
+                    { value: 'All Genders', label: 'All Genders' },
+                    { value: 'Male', label: 'Male' },
+                    { value: 'Female', label: 'Female' },
+                    { value: 'Other', label: 'Other' }
+                  ]}
+                />
+              </div>
+
+              <div style={{ width: '100%' }}>
+                <SelectDropdown
+                  size="small"
+                  value={bloodFilter}
+                  onChange={e => {
+                    setBloodFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  options={bloodGroupOptions.map(b => ({ value: b, label: b }))}
+                />
+              </div>
+
+              <div style={{ width: '100%' }}>
+                <SelectDropdown
+                  size="small"
+                  value={apptStatusFilter}
+                  onChange={e => {
+                    setApptStatusFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  options={[
+                    { value: 'All Status', label: 'All Status' },
+                    { value: 'Active', label: 'Active' },
+                    { value: 'Upcoming Appointment', label: 'Upcoming Appointment' },
+                    { value: 'No Upcoming', label: 'No Upcoming' }
+                  ]}
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                style={{
+                  border: '1px solid #E2E8F0',
+                  background: '#fff',
+                  padding: '8px 14px',
+                  borderRadius: 8,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: '#475569',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6
+                }}
+              >
+                <RotateCcw size={14} /> Reset
+              </button>
             </div>
           </div>
 
+          <div className="card">
           <div className="table-wrapper">
             <table className="data-table">
               <thead>
@@ -243,8 +447,8 @@ export default function PatientHistory() {
                 </tr>
               </thead>
               <tbody>
-                {filteredPatients.length > 0 ? (
-                  filteredPatients.map(p => (
+                {paginatedPatients.length > 0 ? (
+                  paginatedPatients.map(p => (
                     <tr key={p.id}>
                       <td>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -260,10 +464,25 @@ export default function PatientHistory() {
                       <td><span style={{ fontWeight: 600, color: '#475569', fontSize: 13 }}>{p.patientId || 'PAT-1001'}</span></td>
                       <td><span style={{ fontSize: 13, color: '#475569' }}>{p.age || 32} / {p.gender || 'Female'}</span></td>
                       <td><span style={{ fontSize: 13, color: '#475569' }}>{p.phone}</span></td>
-                      <td><span style={{ fontSize: 13, color: '#475569' }}>{p.lastVisit || '05 May 2025'}</span></td>
+                      <td><span style={{ fontSize: 13, color: '#475569' }}>{formatDisplayDate(p.lastVisit)}</span></td>
                       <td>
-                        <div style={{ fontSize: 12.5, fontWeight: 600, color: '#0F172A' }}>12 May 2025</div>
-                        <div style={{ fontSize: 11, color: '#64748B' }}>Dr. Rahul Verma</div>
+                        {(() => {
+                          const nextApt = getNextAppointmentForPatient(p);
+                          if (!nextApt) {
+                            return (
+                              <>
+                                <div style={{ fontSize: 12.5, fontWeight: 600, color: '#94A3B8' }}>—</div>
+                                <div style={{ fontSize: 11, color: '#94A3B8' }}>No upcoming</div>
+                              </>
+                            );
+                          }
+                          return (
+                            <>
+                              <div style={{ fontSize: 12.5, fontWeight: 600, color: '#0F172A' }}>{formatDisplayDate(nextApt.date)}</div>
+                              <div style={{ fontSize: 11, color: '#64748B' }}>{nextApt.doctor}</div>
+                            </>
+                          );
+                        })()}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <button
@@ -326,6 +545,79 @@ export default function PatientHistory() {
                 )}
               </tbody>
             </table>
+          </div>
+
+          {/* Pagination Footer (matching Doctors Profile pattern) */}
+          <div style={{
+            padding: '14px 20px',
+            borderTop: '1px solid #F1F5F9',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            fontSize: 12.5,
+            color: '#64748B'
+          }}>
+            <div>
+              Showing {filteredPatients.length === 0 ? 0 : startIndex + 1} to {endIndex} of {filteredPatients.length} patients
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, userSelect: 'none' }}>
+              <button
+                type="button"
+                disabled={validCurrentPage <= 1}
+                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                className="page-btn"
+                title="Previous Page"
+                style={{ width: 32, height: 32, borderRadius: '50%' }}
+              >
+                <ChevronLeft size={14} strokeWidth={2.4} />
+              </button>
+
+              {(() => {
+                let visiblePages = [];
+                if (totalPages <= 3) {
+                  visiblePages = Array.from({ length: totalPages }, (_, i) => i + 1);
+                } else if (validCurrentPage <= 2) {
+                  visiblePages = [1, 2, 3];
+                } else if (validCurrentPage >= totalPages - 1) {
+                  visiblePages = [totalPages - 2, totalPages - 1, totalPages];
+                } else {
+                  visiblePages = [validCurrentPage - 1, validCurrentPage, validCurrentPage + 1];
+                }
+
+                return visiblePages.map(pageNum => {
+                  const isActive = pageNum === validCurrentPage;
+                  return (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setCurrentPage(pageNum)}
+                      className={`page-btn ${isActive ? 'page-btn--active' : ''}`}
+                      title={`Page ${pageNum}`}
+                      style={{
+                        width: 32,
+                        height: 32,
+                        borderRadius: '50%',
+                        fontWeight: isActive ? 800 : 600
+                      }}
+                    >
+                      {pageNum}
+                    </button>
+                  );
+                });
+              })()}
+
+              <button
+                type="button"
+                disabled={validCurrentPage >= totalPages}
+                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                className="page-btn"
+                title="Next Page"
+                style={{ width: 32, height: 32, borderRadius: '50%' }}
+              >
+                <ChevronRight size={14} strokeWidth={2.4} />
+              </button>
+            </div>
+          </div>
           </div>
         </div>
       )}
@@ -430,21 +722,21 @@ export default function PatientHistory() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
                 <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', transition: 'all 150ms ease' }} onClick={() => navigate('/appointments')}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: '#64748B' }}>Total Appointments</span>
-                  <span style={{ fontSize: 22, fontWeight: 800, color: '#0F172A' }}>{currentPData?.overview?.totalAppointments ?? (currentPData?.treatments || []).length}</span>
+                  <span style={{ fontSize: 22, fontWeight: 800, color: '#0F172A' }}>{realTotalAppointments}</span>
                 </div>
                 <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', transition: 'all 150ms ease' }} onClick={() => navigate('/doctors')}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: '#64748B' }}>Doctors Visited</span>
-                  <span style={{ fontSize: 22, fontWeight: 800, color: '#0F172A' }}>{currentPData?.overview?.doctorsVisited ?? (currentPData?.overview?.doctorsVisitedList || []).length}</span>
+                  <span style={{ fontSize: 22, fontWeight: 800, color: '#0F172A' }}>{realDoctorsVisitedCount}</span>
                 </div>
                 <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', transition: 'all 150ms ease' }} onClick={() => setActiveTab('treatments')}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: '#64748B' }}>Total Visits</span>
-                  <span style={{ fontSize: 22, fontWeight: 800, color: '#0F172A' }}>{currentPData?.overview?.totalVisits ?? (currentPData?.treatments || []).length}</span>
+                  <span style={{ fontSize: 22, fontWeight: 800, color: '#0F172A' }}>{realTotalVisits}</span>
                 </div>
                 <div className="card" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', transition: 'all 150ms ease' }} onClick={() => setActiveTab('treatments')}>
                   <span style={{ fontSize: 13, fontWeight: 600, color: '#64748B' }}>Last Visit</span>
                   <div style={{ textAlign: 'right', display: 'flex', alignItems: 'baseline', gap: 6 }}>
-                    <span style={{ fontSize: 15, fontWeight: 800, color: '#0F172A' }}>{currentPData?.overview?.lastVisit || '04 Sep 2026'}</span>
-                    <span style={{ fontSize: 11, fontWeight: 500, color: '#64748B' }}>({currentPData?.overview?.lastDoctor || (currentPData?.overview?.doctorsVisitedList || [])[0]?.name || 'Dr. Arjun Patel'})</span>
+                    <span style={{ fontSize: 15, fontWeight: 800, color: '#0F172A' }}>{realLastVisit ? formatDisplayDate(realLastVisit) : '—'}</span>
+                    {realLastDoctor && <span style={{ fontSize: 11, fontWeight: 500, color: '#64748B' }}>({realLastDoctor})</span>}
                   </div>
                 </div>
               </div>
@@ -690,7 +982,11 @@ export default function PatientHistory() {
                       View all &gt;
                     </span>
                   </div>
-                  {(currentPData?.overview?.doctorsVisitedList || []).map((doc, idx) => (
+                  {realDoctorsVisitedList.length === 0 ? (
+                    <div style={{ fontSize: 12.5, color: '#94A3B8', padding: '16px 0' }}>
+                      No doctors visited yet.
+                    </div>
+                  ) : realDoctorsVisitedList.map((doc, idx) => (
                     <div
                       key={idx}
                       onClick={() => {
@@ -729,7 +1025,11 @@ export default function PatientHistory() {
                       View all &gt;
                     </span>
                   </div>
-                  {(currentPData?.overview?.recentAppointments || []).map((apt, idx) => (
+                  {(currentPData?.overview?.recentAppointments || []).length === 0 ? (
+                    <div style={{ fontSize: 12.5, color: '#94A3B8', padding: '16px 0' }}>
+                      No appointments yet.
+                    </div>
+                  ) : (currentPData?.overview?.recentAppointments || []).map((apt, idx) => (
                     <div
                       key={idx}
                       onClick={() => navigate('/appointments')}
@@ -871,7 +1171,7 @@ export default function PatientHistory() {
                         <Send size={13} /> Send
                       </button>
 
-                      <button className="btn btn--secondary" onClick={() => window.print()} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
+                      <button className="btn btn--secondary" onClick={() => handleOpenRecordPdf('treatment', viewingTreatment)} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
                         <Printer size={14} /> Print / Download
                       </button>
                     </div>
@@ -1131,7 +1431,7 @@ export default function PatientHistory() {
                         <Send size={13} /> Send
                       </button>
 
-                      <button className="btn btn--secondary" onClick={() => window.print()} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
+                      <button className="btn btn--secondary" onClick={() => handleOpenRecordPdf('prescription', viewingPrescription)} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
                         <Printer size={14} /> Print / Download
                       </button>
                     </div>
@@ -1363,7 +1663,7 @@ export default function PatientHistory() {
                         <Send size={13} /> Send
                       </button>
 
-                      <button className="btn btn--secondary" onClick={() => window.print()} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
+                      <button className="btn btn--secondary" onClick={() => handleOpenRecordPdf('medical-record', viewingMedicalRecord)} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
                         <Printer size={14} /> Print / Download
                       </button>
                     </div>
@@ -1586,7 +1886,7 @@ export default function PatientHistory() {
                         <Send size={13} /> Send
                       </button>
 
-                      <button className="btn btn--secondary" onClick={() => window.print()} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
+                      <button className="btn btn--secondary" onClick={() => handleOpenRecordPdf('billing', viewingInvoice)} style={{ padding: '6.5px 14px', fontSize: 12, fontWeight: 700, marginLeft: 4 }}>
                         <Printer size={14} /> Print / Download
                       </button>
                     </div>

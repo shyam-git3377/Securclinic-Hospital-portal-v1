@@ -106,12 +106,14 @@ export default function Departments() {
       });
       showToast(`Department "${created.name}" created successfully.`);
     } else if (mode === 'edit' && editingDept) {
+      const currentEffective = getEffectiveDeptStatus(editingDept);
       updateDepartment(editingDept.id, {
         name: deptForm.name,
         code: deptForm.code,
         description: deptForm.description,
         head: deptForm.head,
         status: deptForm.status,
+        manualStatusOverride: deptForm.status !== currentEffective ? true : Boolean(editingDept.manualStatusOverride),
         type: deptForm.type,
         order: deptForm.displayOrder,
         doctors: deptForm.doctorsCount
@@ -129,7 +131,7 @@ export default function Departments() {
       description: dept.description,
       head: dept.head || 'Dr. Arjun Patel',
       type: dept.type || 'Clinical',
-      status: dept.status,
+      status: getEffectiveDeptStatus(dept),
       displayOrder: dept.order || 1,
       doctorsCount: dept.doctors || 8
     });
@@ -160,9 +162,30 @@ export default function Departments() {
     return dept.name.substring(0, 2).toUpperCase();
   };
 
+  // Find doctors belonging to any department
+  const getDoctorsForDept = (dept) => {
+    if (!dept || !dept.name) return [];
+    return doctors.filter(doc => doc.department && doc.department.toLowerCase() === dept.name.toLowerCase());
+  };
+
+  // Derive department availability from assigned doctors unless manually overridden
+  const getEffectiveDeptStatus = (dept) => {
+    if (!dept) return 'Active';
+    if (dept.manualStatusOverride) return dept.status || 'Active';
+    const assigned = getDoctorsForDept(dept);
+    if (assigned.length > 0) {
+      return assigned.some(doc => doc.status === 'Active') ? 'Active' : 'Unavailable';
+    }
+    return dept.status || 'Active';
+  };
+
   const handleToggleStatus = (dept) => {
-    const newStatus = dept.status === 'Active' ? 'Unavailable' : 'Active';
-    updateDepartment(dept.id, { status: newStatus });
+    const currentStatus = getEffectiveDeptStatus(dept);
+    const newStatus = currentStatus === 'Active' ? 'Unavailable' : 'Active';
+    updateDepartment(dept.id, { status: newStatus, manualStatusOverride: true });
+    if (selectedDeptForView?.id === dept.id) {
+      setSelectedDeptForView(prev => (prev ? { ...prev, status: newStatus, manualStatusOverride: true } : prev));
+    }
     setOpenMenuDeptId(null);
     showToast(`Department "${dept.name}" marked as ${newStatus}.`);
   };
@@ -180,26 +203,22 @@ export default function Departments() {
   const filteredDepts = departments.filter(d => {
     const matchSearch = d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (d.description && d.description.toLowerCase().includes(searchQuery.toLowerCase()));
-    const matchStatus = statusFilter === 'All Status' || d.status === statusFilter;
+    const effectiveStatus = getEffectiveDeptStatus(d);
+    const matchStatus = statusFilter === 'All Status' || effectiveStatus === statusFilter;
     return matchSearch && matchStatus;
   });
 
   // Dynamic counts for top cards
   const totalDepartmentsCount = departments.length;
-  const activeDepartmentsCount = departments.filter(d => d.status === 'Active').length;
-  const unavailableDepartmentsCount = departments.filter(d => d.status !== 'Active').length;
-  const totalDoctorsCount = doctors.length || 24;
-
-  // Find doctors belonging to any department
-  const getDoctorsForDept = (dept) => {
-    if (!dept || !dept.name) return [];
-    return doctors.filter(doc => doc.department && doc.department.toLowerCase() === dept.name.toLowerCase());
-  };
+  const activeDepartmentsCount = departments.filter(d => getEffectiveDeptStatus(d) === 'Active').length;
+  const unavailableDepartmentsCount = departments.filter(d => getEffectiveDeptStatus(d) !== 'Active').length;
+  const totalDoctorsCount = doctors.length;
 
   // Find doctors belonging to the selected department
   const deptDoctors = selectedDeptForView
     ? getDoctorsForDept(selectedDeptForView)
     : [];
+  const selectedDeptStatus = selectedDeptForView ? getEffectiveDeptStatus(selectedDeptForView) : 'Active';
 
   return (
     <div
@@ -489,8 +508,8 @@ export default function Departments() {
                           </button>
                         </td>
                         <td>
-                          <span className={`badge badge--${dept.status === 'Active' ? 'success' : 'danger'}`}>
-                            ● {dept.status}
+                          <span className={`badge badge--${getEffectiveDeptStatus(dept) === 'Active' ? 'success' : 'danger'}`}>
+                            ● {getEffectiveDeptStatus(dept)}
                           </span>
                         </td>
                         <td style={{ textAlign: 'right', position: 'relative' }}>
@@ -649,7 +668,7 @@ export default function Departments() {
                                     borderRadius: 6,
                                     fontSize: 12.5,
                                     fontWeight: 500,
-                                    color: dept.status === 'Active' ? '#D97706' : '#16A34A',
+                                    color: getEffectiveDeptStatus(dept) === 'Active' ? '#D97706' : '#16A34A',
                                     cursor: 'pointer',
                                     display: 'flex',
                                     alignItems: 'center',
@@ -658,8 +677,8 @@ export default function Departments() {
                                     textAlign: 'left'
                                   }}
                                 >
-                                  {dept.status === 'Active' ? <UserX size={14} /> : <CheckCircle2 size={14} />}
-                                  <span>{dept.status === 'Active' ? 'Set Unavailable' : 'Set Available'}</span>
+                                  {getEffectiveDeptStatus(dept) === 'Active' ? <UserX size={14} /> : <CheckCircle2 size={14} />}
+                                  <span>{getEffectiveDeptStatus(dept) === 'Active' ? 'Set Unavailable' : 'Set Available'}</span>
                                 </button>
 
                                 <div style={{ height: 1, background: '#F1F5F9', margin: '3px 0' }} />
@@ -1070,7 +1089,7 @@ export default function Departments() {
                 >
                   {departments.map(dept => {
                     const isSelected = mode === 'edit' && editingDept?.id === dept.id;
-                    const isActive = dept.status === 'Active';
+                    const isActive = getEffectiveDeptStatus(dept) === 'Active';
                     return (
                       <div
                         key={dept.id}
@@ -1276,15 +1295,15 @@ export default function Departments() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 5, flexWrap: 'wrap' }}>
                     <span style={{
-                      background: selectedDeptForView.status === 'Active' ? '#22C55E' : '#EF4444',
+                      background: selectedDeptStatus === 'Active' ? '#22C55E' : '#EF4444',
                       padding: '2.5px 9px',
                       borderRadius: 20,
                       fontSize: 10.5,
                       fontWeight: 700,
                       color: '#FFF',
-                      boxShadow: selectedDeptForView.status === 'Active' ? '0 2px 6px rgba(34, 197, 94, 0.25)' : 'none'
+                      boxShadow: selectedDeptStatus === 'Active' ? '0 2px 6px rgba(34, 197, 94, 0.25)' : 'none'
                     }}>
-                      ● {selectedDeptForView.status === 'Active' ? 'Active' : 'Unavailable'}
+                      ● {selectedDeptStatus === 'Active' ? 'Active' : 'Unavailable'}
                     </span>
                   </div>
                 </div>
@@ -1321,8 +1340,8 @@ export default function Departments() {
               </div>
               <div style={{ background: '#FFFFFF', borderRadius: 12, border: '1px solid #E2E8F0', padding: '6px 4px', textAlign: 'center', boxShadow: '0 1px 3px rgba(0,0,0,0.02)' }}>
                 <div style={{ fontSize: 8.5, color: '#64748B', fontWeight: 700, letterSpacing: '0.4px' }}>STATUS</div>
-                <div style={{ fontSize: 12, fontWeight: 800, color: selectedDeptForView.status === 'Active' ? '#16A34A' : '#EF4444', marginTop: 1 }}>
-                  {selectedDeptForView.status}
+                <div style={{ fontSize: 12, fontWeight: 800, color: selectedDeptStatus === 'Active' ? '#16A34A' : '#EF4444', marginTop: 1 }}>
+                  {selectedDeptStatus}
                 </div>
               </div>
             </div>
@@ -1518,7 +1537,7 @@ export default function Departments() {
                 style={{
                   border: '1.5px solid #CBD5E1',
                   background: '#FFF',
-                  color: selectedDeptForView.status === 'Active' ? '#D97706' : '#16A34A',
+                  color: selectedDeptStatus === 'Active' ? '#D97706' : '#16A34A',
                   padding: '7px 15px',
                   borderRadius: 20,
                   fontSize: 11.5,
@@ -1530,8 +1549,8 @@ export default function Departments() {
                   transition: 'all 150ms ease'
                 }}
               >
-                {selectedDeptForView.status === 'Active' ? <UserX size={13} /> : <CheckCircle2 size={13} />}
-                <span>{selectedDeptForView.status === 'Active' ? 'Set Unavailable' : 'Set Available'}</span>
+                {selectedDeptStatus === 'Active' ? <UserX size={13} /> : <CheckCircle2 size={13} />}
+                <span>{selectedDeptStatus === 'Active' ? 'Set Unavailable' : 'Set Available'}</span>
               </button>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

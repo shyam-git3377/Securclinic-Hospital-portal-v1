@@ -4,30 +4,41 @@ import {
   ChevronLeft, Mail, Phone, Shield, Clock, Edit2, Lock, Camera, Check
 } from 'lucide-react';
 import SelectDropdown from '../../components/ui/SelectDropdown';
+import { usePortal } from '../../context/PortalContext';
 
 export default function AdminProfile() {
   const navigate = useNavigate();
+  const { currentUser, hospitalInfo, updateUser } = usePortal();
   const [activeTab, setActiveTab] = useState('Profile Details');
   const [isEditing, setIsEditing] = useState(true);
 
   const [profileForm, setProfileForm] = useState({
-    fullName: 'Rahul Verma',
-    email: 'rahul.verma@apollohospitals.com',
-    phone: '+91 98765 43210',
-    role: 'Admin',
-    status: 'Active',
-    address: '21, Greams Lane, Off Greams Road, Chennai – 600006, Tamil Nadu, India',
-    country: 'India',
-    state: 'Tamil Nadu',
-    city: 'Chennai',
-    pinCode: '600006',
-    hospitalId: 'APH2025001',
-    hospitalName: 'Apollo Hospitals',
-    hospitalType: 'Multi Speciality',
+    fullName: currentUser?.name || 'Rahul Sharma',
+    email: currentUser?.email || 'rahul.sharma@securclinic.com',
+    phone: currentUser?.phone || '+91 98765 43210',
+    role: currentUser?.role || 'Admin',
+    status: currentUser?.status || 'Active',
+    address: hospitalInfo?.address1 || '',
+    country: hospitalInfo?.country || 'India',
+    state: hospitalInfo?.state || 'Maharashtra',
+    city: hospitalInfo?.city || 'Mumbai',
+    pinCode: hospitalInfo?.pincode || '400050',
+    hospitalId: hospitalInfo?.id || 'HOSP-2022-MH-001',
+    hospitalName: hospitalInfo?.name || 'SecurClinic Hospital',
+    hospitalType: hospitalInfo?.type || 'Multi-Specialty',
     password: '••••••••••••'
   });
 
   const handleSaveChanges = () => {
+    if (currentUser?.id) {
+      updateUser(currentUser.id, {
+        name: profileForm.fullName,
+        email: profileForm.email,
+        phone: profileForm.phone,
+        role: profileForm.role,
+        status: profileForm.status,
+      });
+    }
     alert('Admin Profile updated successfully!');
     navigate('/users');
   };
@@ -86,7 +97,7 @@ export default function AdminProfile() {
                 color: '#1468EA', display: 'flex', alignItems: 'center', justifyContent: 'center',
                 fontWeight: 800, fontSize: 28, border: '3px solid #DBEAFE'
               }}>
-                RV
+                {(profileForm.fullName || 'RS').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
               </div>
               <button
                 style={{

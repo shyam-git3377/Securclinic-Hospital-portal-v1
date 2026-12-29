@@ -1,16 +1,53 @@
-# React + Vite
+# SecurClinic — Hospital Portal v1
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + Vite frontend connected to a Node.js + Express + built-in SQLite (`node:sqlite`) backend.
 
-Currently, two official plugins are available:
+## Prerequisites
+- **Node.js v22.5+ / v24+** (uses built-in `node:sqlite`)
+- **npm**
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Running Locally
 
-## React Compiler
+1. **Install dependencies (frontend and backend)**
+   ```powershell
+   npm install
+   npm --prefix backend install
+   ```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+2. **Start the backend API server (port `5000`)**
+   ```powershell
+   npm run backend
+   ```
+   *(Or `npm run backend:dev` for auto-reload while editing.)*
+   On first startup, the backend automatically creates and seeds `backend/data/securclinic.db`.
 
-## Expanding the Oxlint configuration
+3. **Start the frontend dev server (in a second terminal)**
+   ```powershell
+   npm run dev
+   ```
+   Vite proxies `/api/*` requests directly to `http://localhost:5000`.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Default Admin Login (Local Seeded Account)
+- **Admin Name / Hospital ID:** `Rahul Admin`
+- **Password:** `password123`
+
+## Available Backend Endpoints
+- `GET /api/health` — server & SQLite status
+- `POST /api/auth/login` | `POST /api/auth/register` | `POST /api/auth/logout` | `GET /api/auth/me` | `POST /api/auth/forgot-password`
+- `GET /api/bootstrap` — full initial portal dataset from SQLite
+- `GET /api/dashboard/summary` — live counts from SQLite
+- `GET/POST /api/patients`, `PUT/DELETE /api/patients/:id`
+- `GET/POST /api/patient-records/:patientId`
+- `GET/POST /api/doctors`, `PUT/DELETE /api/doctors/:id`, `PUT /api/doctors/:id/schedule`
+- `GET/POST /api/departments`, `PUT/DELETE /api/departments/:id`
+- `GET/POST /api/appointments`, `PATCH /api/appointments/:id/status`, `DELETE /api/appointments/:id`
+- `GET/POST /api/users`, `PUT/DELETE /api/users/:id`, `PUT /api/users/:id/password`
+- `GET/POST /api/ai-calls`
+- `GET/PUT /api/hospital`
+- `GET/POST /api/backups`
+
+## Scripts
+- `npm run dev` — start Vite frontend dev server
+- `npm run build` — build production frontend bundle
+- `npm run lint` — run Oxlint
+- `npm run backend` — start Express + SQLite backend

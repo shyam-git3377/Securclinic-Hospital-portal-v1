@@ -33,7 +33,7 @@ function generateAICallsForDate(date, baseCalls) {
   // Check if any baseCalls match this date
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const monthStr = months[m];
-  const matchedBase = baseCalls.filter(c => c.timeOfCall.includes(`${d} ${monthStr} ${y}`));
+  const matchedBase = baseCalls.filter(c => String(c.timeOfCall || '').includes(`${d} ${monthStr} ${y}`));
   if (matchedBase.length > 0) return matchedBase;
 
   // Otherwise, deterministically generate 2 to 3 calls for this date
@@ -925,7 +925,7 @@ export default function AIAgents() {
                   flexShrink: 0,
                   border: '1.5px solid #BFDBFE'
                 }}>
-                  {selectedCall.patientName.split(' ').map(n => n[0]).join('')}
+                  {(selectedCall.patientName || 'UC').split(' ').filter(Boolean).map(n => n[0]).join('').slice(0, 2).toUpperCase()}
                 </div>
                 <div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -995,9 +995,9 @@ export default function AIAgents() {
                 {/* Speaker Filter Tabs */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   {[
-                    { key: 'all', label: 'All Turns', count: selectedCall.transcript.length },
-                    { key: 'ai', label: 'AI Agent', count: selectedCall.transcript.filter(t => t.speaker === 'AI Agent' || t.speaker.toLowerCase().includes('agent')).length },
-                    { key: 'patient', label: selectedCall.patientName, count: selectedCall.transcript.filter(t => t.speaker !== 'AI Agent' && !t.speaker.toLowerCase().includes('agent')).length }
+                    { key: 'all', label: 'All Turns', count: (selectedCall.transcript || []).length },
+                    { key: 'ai', label: 'AI Agent', count: (selectedCall.transcript || []).filter(t => t.speaker === 'AI Agent' || String(t.speaker || '').toLowerCase().includes('agent')).length },
+                    { key: 'patient', label: selectedCall.patientName || 'Caller', count: (selectedCall.transcript || []).filter(t => t.speaker !== 'AI Agent' && !String(t.speaker || '').toLowerCase().includes('agent')).length }
                   ].map(tab => (
                     <button
                       key={tab.key}
@@ -1288,7 +1288,7 @@ export default function AIAgents() {
                 flexShrink: 0,
                 border: '1.5px solid #BFDBFE'
               }}>
-                {selectedCall.patientName.split(' ').map(n => n[0]).join('')}
+                {(selectedCall.patientName || 'UC').split(' ').filter(Boolean).map(n => n[0]).join('').slice(0, 2).toUpperCase()}
               </div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1977,10 +1977,10 @@ export default function AIAgents() {
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                               <div style={{ fontWeight: 700, color: '#0F172A', fontSize: 13, letterSpacing: '0.2px' }}>
-                                {call.timeOfCall.split(' ')[0]} {call.timeOfCall.split(' ')[1]} {call.timeOfCall.split(' ')[2]}
+                                {String(call.timeOfCall || '').split(' ').slice(0, 3).join(' ') || '—'}
                               </div>
                               <div style={{ fontSize: 11.5, color: '#64748B', fontWeight: 500 }}>
-                                {call.timeOfCall.split(' ').slice(3).join(' ')}
+                                {String(call.timeOfCall || '').split(' ').slice(3).join(' ') || ''}
                               </div>
                             </div>
                           </div>

@@ -4,7 +4,7 @@ import {
   UserPlus, UserCheck, Search, Copy, Check, Calendar, Phone, Mail, MapPin,
   Share2, ArrowRight, Scan, Sliders, CheckCircle2, User, X, Droplet
 } from 'lucide-react';
-import { usePortal } from '../../context/PortalContext';
+import { usePortal, computeNextPatientId } from '../../context/PortalContext';
 import SelectDropdown from '../../components/ui/SelectDropdown';
 
 // 1. Plain Avatar Component (Matching Image 4: Minimalist Head Circle + Rounded Pill Body on White)
@@ -225,16 +225,29 @@ export default function Registration() {
     gender: '',
     email: '',
     address: '',
-    blood: ''
+    blood: '',
+    allergies: '',
+    emergencyContactName: '',
+    emergencyPhone: ''
   });
 
-  const generatedPatientId = 'PT-2025-1062';
+  const generatedPatientId = computeNextPatientId(patients, new Date().getFullYear());
+  const [patientIdMode, setPatientIdMode] = useState('auto'); // 'auto' (new) | 'manual' (old)
+  const [manualPatientId, setManualPatientId] = useState('');
+  const trimmedManualId = manualPatientId.trim();
+  const isManualDuplicate = Boolean(
+    patientIdMode === 'manual' &&
+    trimmedManualId &&
+    patients.some(p => (p.patientId || '').trim().toLowerCase() === trimmedManualId.toLowerCase())
+  );
+  const activePatientId = patientIdMode === 'manual' ? trimmedManualId : generatedPatientId;
 
   // Selected patient for Existing Patient tab (defaults to null until selected)
   const [selectedPatient, setSelectedPatient] = useState(null);
 
   const handleCopyId = () => {
-    navigator.clipboard?.writeText(generatedPatientId);
+    if (!activePatientId) return;
+    navigator.clipboard?.writeText(activePatientId);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -265,7 +278,7 @@ export default function Registration() {
         show: true,
         title: `${isGirl ? 'Female' : 'Male'} Face Biometrics Enrolled!`,
         name: newPatientForm.fullName.trim() || 'New Patient',
-        patientId: generatedPatientId,
+        patientId: activePatientId || generatedPatientId,
         gender: isGirl ? 'Female' : 'Male'
       });
       setTimeout(() => {
@@ -329,7 +342,11 @@ export default function Registration() {
     newPatientForm.dob &&
     newPatientForm.phone.trim() &&
     newPatientForm.gender &&
-    newPatientForm.address.trim()
+    newPatientForm.blood &&
+    newPatientForm.address.trim() &&
+    newPatientForm.emergencyContactName.trim() &&
+    newPatientForm.emergencyPhone.trim() &&
+    (patientIdMode === 'auto' || (trimmedManualId && !isManualDuplicate))
   );
 
   const handleSaveNewPatient = () => {
@@ -337,14 +354,21 @@ export default function Registration() {
 
     const ptName = newPatientForm.fullName.trim();
     const created = addPatient({
+      ...(patientIdMode === 'manual' && trimmedManualId ? { patientId: trimmedManualId } : {}),
       name: ptName,
       dob: newPatientForm.dob,
       phone: `+91 ${newPatientForm.phone.replace('+91', '').trim()}`,
       gender: newPatientForm.gender,
       email: newPatientForm.email.trim() || 'Not Provided',
       address: newPatientForm.address.trim(),
-      blood: newPatientForm.blood || 'Not Specified'
+      blood: newPatientForm.blood,
+      allergies: newPatientForm.allergies.trim() || 'None',
+      emergencyContactName: newPatientForm.emergencyContactName.trim(),
+      emergencyPhone: `+91 ${newPatientForm.emergencyPhone.replace('+91', '').trim()}`
     });
+
+    setPatientIdMode('auto');
+    setManualPatientId('');
 
     setSelectedPatientId(created.id);
 
@@ -368,7 +392,10 @@ export default function Registration() {
       gender: '',
       email: '',
       address: '',
-      blood: ''
+      blood: '',
+      allergies: '',
+      emergencyContactName: '',
+      emergencyPhone: ''
     });
   };
 
@@ -625,7 +652,7 @@ export default function Registration() {
                 </div>
 
                 <div>
-                  <label className="form-label" style={{ fontSize: 11.5 }}>Blood Group</label>
+                  <label className="form-label" style={{ fontSize: 11.5 }}>Blood Group *</label>
                   <SelectDropdown
                     pill={true}
                     placeholder="Select Blood Group"
@@ -653,34 +680,117 @@ export default function Registration() {
                     onChange={e => setNewPatientForm({ ...newPatientForm, address: e.target.value })}
                   />
                 </div>
+
+                <div>
+                  <label className="form-label" style={{ fontSize: 11.5 }}>Allergies (Optional)</label>
+                  <input
+                    type="text" className="form-input" style={{ padding: '8px 12px', fontSize: 13 }}
+                    placeholder="Enter allergies..."
+                    value={newPatientForm.allergies}
+                    onChange={e => setNewPatientForm({ ...newPatientForm, allergies: e.target.value })}
+                  />
+                </div>
+
+                <div>
+                  <label className="form-label" style={{ fontSize: 11.5 }}>Emergency Contact Name *</label>
+                  <input
+                    type="text" className="form-input" style={{ padding: '8px 12px', fontSize: 13 }}
+                    placeholder="Enter emergency contact name..."
+                    value={newPatientForm.emergencyContactName}
+                    onChange={e => setNewPatientForm({ ...newPatientForm, emergencyContactName: e.target.value })}
+                  />
+                </div>
+
+                <div style={{ gridColumn: 'span 2' }}>
+                  <label className="form-label" style={{ fontSize: 11.5 }}>Emergency Contact Phone *</label>
+                  <input
+                    type="tel" className="form-input" style={{ padding: '8px 12px', fontSize: 13 }}
+                    placeholder="Enter emergency phone number..."
+                    value={newPatientForm.emergencyPhone}
+                    onChange={e => setNewPatientForm({ ...newPatientForm, emergencyPhone: e.target.value })}
+                  />
+                </div>
               </div>
 
-              {/* Patient ID Banner (Image 1) */}
+              {/* Patient ID Banner (Auto for New Patient / Manual for Old Patient) */}
               <div style={{
                 marginTop: 12, padding: '8px 18px', background: '#F5F3FF',
-                border: '1.5px solid #DDD6FE', borderRadius: 9999,
-                display: 'flex', alignItems: 'center', justifyContent: 'space-between'
+                border: `1.5px solid ${isManualDuplicate ? '#FCA5A5' : '#DDD6FE'}`, borderRadius: patientIdMode === 'manual' ? 16 : 9999,
+                display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap'
               }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 24, height: 24, borderRadius: '50%', background: '#7C3AED', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Check size={13} />
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 220 }}>
+                  <div style={{ width: 24, height: 24, borderRadius: '50%', background: isManualDuplicate ? '#EF4444' : '#7C3AED', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    {isManualDuplicate ? <X size={13} /> : <Check size={13} />}
                   </div>
-                  <div>
-                    <div style={{ fontSize: 11, color: '#7C3AED', fontWeight: 600 }}>Patient ID Generated Automatically</div>
-                    <div style={{ fontSize: 16, fontWeight: 800, color: '#0F172A' }}>{generatedPatientId}</div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 11, color: isManualDuplicate ? '#DC2626' : '#7C3AED', fontWeight: 600 }}>
+                      {patientIdMode === 'manual'
+                        ? (isManualDuplicate ? `Patient ID "${trimmedManualId}" already exists!` : 'Enter Old Patient ID Manually')
+                        : 'Patient ID Generated Automatically (New Patient)'}
+                    </div>
+                    {patientIdMode === 'manual' ? (
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Enter existing Patient ID..."
+                        value={manualPatientId}
+                        onChange={e => setManualPatientId(e.target.value)}
+                        style={{
+                          marginTop: 4, padding: '5px 12px', fontSize: 14, fontWeight: 700,
+                          borderRadius: 9999, maxWidth: 240,
+                          borderColor: isManualDuplicate ? '#EF4444' : '#C4B5FD'
+                        }}
+                      />
+                    ) : (
+                      <div style={{ fontSize: 16, fontWeight: 800, color: '#0F172A' }}>{generatedPatientId}</div>
+                    )}
                   </div>
                 </div>
 
-                <button
-                  onClick={handleCopyId}
-                  style={{
-                    display: 'flex', alignItems: 'center', gap: 6, padding: '6px 16px',
-                    background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: 9999,
-                    fontSize: 12, fontWeight: 700, color: '#334155', cursor: 'pointer', transition: 'all 150ms ease'
-                  }}
-                >
-                  <Copy size={13} /> {copied ? 'Copied!' : 'Copy ID'}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'inline-flex', background: '#EDE9FE', borderRadius: 9999, padding: 2 }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPatientIdMode('auto');
+                        setManualPatientId('');
+                      }}
+                      style={{
+                        border: 'none', borderRadius: 9999, padding: '4px 10px',
+                        fontSize: 11.5, fontWeight: 700, cursor: 'pointer',
+                        background: patientIdMode === 'auto' ? '#7C3AED' : 'transparent',
+                        color: patientIdMode === 'auto' ? '#FFFFFF' : '#5B21B6'
+                      }}
+                    >
+                      Auto
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPatientIdMode('manual')}
+                      style={{
+                        border: 'none', borderRadius: 9999, padding: '4px 10px',
+                        fontSize: 11.5, fontWeight: 700, cursor: 'pointer',
+                        background: patientIdMode === 'manual' ? '#7C3AED' : 'transparent',
+                        color: patientIdMode === 'manual' ? '#FFFFFF' : '#5B21B6'
+                      }}
+                    >
+                      Manual
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyId}
+                    disabled={!activePatientId}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 6, padding: '6px 16px',
+                      background: '#FFFFFF', border: '1px solid #CBD5E1', borderRadius: 9999,
+                      fontSize: 12, fontWeight: 700, color: '#334155', cursor: activePatientId ? 'pointer' : 'not-allowed', transition: 'all 150ms ease'
+                    }}
+                  >
+                    <Copy size={13} /> {copied ? 'Copied!' : 'Copy ID'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>

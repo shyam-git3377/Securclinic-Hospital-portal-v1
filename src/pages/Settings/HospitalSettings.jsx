@@ -1,7 +1,7 @@
 import React, { useState, useContext } from 'react';
 import { ChevronLeft, Building2, MapPin, Phone, Globe, Edit } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { hospitalInfo } from '../../data/mockData';
+import { usePortal } from '../../context/PortalContext';
 import { ToastContext } from '../../components/layout/AppShell';
 import FileUpload from '../../components/ui/FileUpload';
 import SelectDropdown from '../../components/ui/SelectDropdown';
@@ -9,19 +9,30 @@ import SelectDropdown from '../../components/ui/SelectDropdown';
 export default function HospitalSettings() {
   const navigate = useNavigate();
   const toast = useContext(ToastContext);
+  const { hospitalInfo, updateHospitalInfo } = usePortal();
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ ...hospitalInfo });
   const [saving, setSaving] = useState(false);
 
+  React.useEffect(() => {
+    if (!editing && hospitalInfo) {
+      setForm({ ...hospitalInfo });
+    }
+  }, [hospitalInfo, editing]);
+
   const update = (key, val) => setForm(prev => ({ ...prev, [key]: val }));
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setSaving(true);
-    setTimeout(() => {
-      setSaving(false);
+    try {
+      await updateHospitalInfo(form);
       setEditing(false);
-      toast.success('Settings Saved', 'Hospital profile updated successfully.');
-    }, 1000);
+      toast.success('Settings Saved', 'Hospital profile updated and saved to the backend.');
+    } catch (err) {
+      toast.error('Save Failed', err.message || 'Could not save hospital settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const SectionCard = ({ title, icon: Icon, children }) => (
