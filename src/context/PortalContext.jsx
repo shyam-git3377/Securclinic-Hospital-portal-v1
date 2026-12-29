@@ -15,6 +15,20 @@ import {
 } from '../data/initialPortalData';
 import { api, getAuthToken, setAuthToken } from '../api/client';
 
+export function computeNextPatientId(patientList = [], year = new Date().getFullYear()) {
+  const targetYear = Number(year) || new Date().getFullYear();
+  const pattern = new RegExp(`^PT${targetYear}-(\\d+)$`, 'i');
+  let maxNum = 0;
+  for (const p of patientList) {
+    const code = String(p?.patientId || '').trim();
+    const match = code.match(pattern);
+    if (match) {
+      maxNum = Math.max(maxNum, parseInt(match[1], 10));
+    }
+  }
+  return `PT${targetYear}-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
 const PortalContext = createContext();
 
 export function PortalProvider({ children }) {
@@ -98,10 +112,13 @@ export function PortalProvider({ children }) {
   const addPatient = (patientData) => {
     const bloodValue = patientData.blood || patientData.bloodGroup || 'O+';
     const tempId = `P${String(patients.length + 12).padStart(4, '0')}`;
+    const regYearSource = patientData.registrationYear || patientData.registrationDate || patientData.lastVisit;
+    const yearMatch = regYearSource ? String(regYearSource).match(/\b(19|20)\d{2}\b/) : null;
+    const targetYear = yearMatch ? parseInt(yearMatch[0], 10) : new Date().getFullYear();
     const newPatient = {
       ...patientData,
       id: tempId,
-      patientId: patientData.patientId || `PT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+      patientId: patientData.patientId || computeNextPatientId(patients, targetYear),
       name: patientData.fullName || patientData.name || 'New Patient',
       age: parseInt(patientData.age, 10) || 30,
       gender: patientData.gender || 'Male',
@@ -109,9 +126,9 @@ export function PortalProvider({ children }) {
       email: patientData.email || '',
       blood: bloodValue,
       bloodGroup: bloodValue,
-      lastVisit: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
-      doctor: patientData.doctor || 'Dr. Arjun Patel',
-      department: patientData.department || 'Cardiology',
+      lastVisit: patientData.lastVisit || '',
+      doctor: patientData.doctor || '',
+      department: patientData.department || '',
       condition: patientData.condition || patientData.symptoms || 'General Checkup',
       status: 'Active',
       action: 'Admit',
@@ -119,13 +136,12 @@ export function PortalProvider({ children }) {
 
     const tempRecord = {
       overview: {
-        totalAppointments: 1,
-        doctorsVisited: 1,
-        totalVisits: 1,
-        lastVisit: newPatient.lastVisit,
-        doctorsVisitedList: [
-          { id: 'D001', name: newPatient.doctor, department: newPatient.department, date: newPatient.lastVisit, label: 'Initial Visit' },
-        ],
+        totalAppointments: 0,
+        doctorsVisited: 0,
+        totalVisits: 0,
+        lastVisit: '',
+        lastDoctor: '',
+        doctorsVisitedList: [],
         recentAppointments: [],
         quickSummary: [
           `Patient ${newPatient.name} registered.`,
@@ -146,6 +162,7 @@ export function PortalProvider({ children }) {
       .createPatient(patientData)
       .then(({ patient: saved, record: savedRecord }) => {
         setPatients((prev) => prev.map((p) => (p.id === tempId ? saved : p)));
+        setSelectedPatientId((prev) => (prev === tempId ? saved.id : prev));
         setPatientRecords((prev) => {
           const next = { ...prev };
           delete next[tempId];

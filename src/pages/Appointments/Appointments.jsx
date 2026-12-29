@@ -274,13 +274,19 @@ export default function Appointments() {
     return daysArr;
   };
 
-  const [selectedSlot, setSelectedSlot] = useState('09:30 AM');
+  const [selectedSlot, setSelectedSlot] = useState('');
   const [selectedDoctor, setSelectedDoctor] = useState('');
   const [selectedDept, setSelectedDept] = useState('');
   const [apptType, setApptType] = useState('');
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [shareMethod, setShareMethod] = useState('whatsapp');
+
+  const isPatientSelected = Boolean(
+    (patientSubMode === 'scan' && scanStatus === 'scanned') ||
+    (patientSubMode === 'search' && selectedPatient)
+  );
+  const canSelectSlot = Boolean(isPatientSelected && selectedDoctor && selectedDept);
 
   const handleDoctorChange = (docName) => {
     setSelectedDoctor(docName);
@@ -317,28 +323,96 @@ export default function Appointments() {
   const [viewingAppt, setViewingAppt] = useState(null);
   const [detailTab, setDetailTab] = useState('appt'); // 'appt' or 'patient'
 
-  const timeSlotsGrid = [
-    { time: '08:00 AM', status: 'Available' },
-    { time: '08:30 AM', status: 'Booked' },
-    { time: '09:00 AM', status: 'Available' },
-    { time: '09:30 AM', status: 'Available' },
-    { time: '10:00 AM', status: 'Available' },
-    { time: '10:30 AM', status: 'Booked' },
-    { time: '11:00 AM', status: 'Available' },
-    { time: '11:30 AM', status: 'Available' },
-    { time: '12:00 PM', status: 'Booked' },
-    { time: '12:30 PM', status: 'Available' },
-    { time: '01:00 PM', status: 'Available' },
-    { time: '02:00 PM', status: 'Available' },
-    { time: '02:30 PM', status: 'Booked' },
-    { time: '03:00 PM', status: 'Available' },
-    { time: '03:30 PM', status: 'Available' },
-    { time: '04:00 PM', status: 'Available' },
-    { time: '04:30 PM', status: 'Booked' },
-    { time: '05:00 PM', status: 'Available' },
-    { time: '05:30 PM', status: 'Available' },
-    { time: '06:00 PM', status: 'Available' }
+  const BASE_TIME_SLOTS = [
+    '08:00 AM', '08:30 AM', '09:00 AM', '09:30 AM', '10:00 AM', '10:30 AM',
+    '11:00 AM', '11:30 AM', '12:00 PM', '12:30 PM', '01:00 PM', '01:30 PM',
+    '02:00 PM', '02:30 PM', '03:00 PM', '03:30 PM', '04:00 PM', '04:30 PM',
+    '05:00 PM', '05:30 PM', '06:00 PM'
   ];
+
+  const toMinutes = (timeStr) => {
+    const m = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!m) return null;
+    let hours = parseInt(m[1], 10);
+    const mins = parseInt(m[2], 10);
+    const period = m[3].toUpperCase();
+    if (period === 'PM' && hours !== 12) hours += 12;
+    if (period === 'AM' && hours === 12) hours = 0;
+    return hours * 60 + mins;
+  };
+
+  const normalizeTimeLabel = (timeStr) => {
+    const m = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+    if (!m) return String(timeStr || '').trim().toUpperCase();
+    return `${String(parseInt(m[1], 10)).padStart(2, '0')}:${m[2]} ${m[3].toUpperCase()}`;
+  };
+
+  const parsedSelectedDate = new Date(selectedDate);
+  const selectedWeekdayShort = isNaN(parsedSelectedDate.getTime())
+    ? 'Mon'
+    : parsedSelectedDate.toLocaleDateString('en-US', { weekday: 'short' });
+  const selectedWeekdayLong = isNaN(parsedSelectedDate.getTime())
+    ? ''
+    : parsedSelectedDate.toLocaleDateString('en-US', { weekday: 'long' });
+  const selectedDateIso = toIsoDate(selectedDate);
+
+  const selectedDoctorObj = selectedDoctor
+    ? (doctors.find(d => d.name === selectedDoctor) || null)
+    : null;
+  const bookedTimesForDoctor = new Set(
+    selectedDoctor
+      ? (appointments || [])
+          .filter(a =>
+            a.doctor === selectedDoctor &&
+            a.status !== 'Cancelled' &&
+            toIsoDate(a.date) === selectedDateIso
+          )
+          .map(a => normalizeTimeLabel(a.time))
+      : []
+  );
+
+  const hasDoctorSchedule = Boolean(
+    selectedDoctorObj?.schedule &&
+    typeof selectedDoctorObj.schedule === 'object' &&
+    Object.keys(selectedDoctorObj.schedule).length > 0
+  );
+  const doctorDayRanges = hasDoctorSchedule
+    ? selectedDoctorObj.schedule[selectedWeekdayShort]
+    : null;
+
+  const slotsForDoctor = (() => {
+    if (!selectedDoctor) return BASE_TIME_SLOTS;
+    if (!hasDoctorSchedule) return BASE_TIME_SLOTS;
+    if (!Array.isArray(doctorDayRanges) || doctorDayRanges.length === 0) return [];
+    const parsedRanges = doctorDayRanges
+      .map(r => {
+        const parts = String(r).split('-').map(p => toMinutes(p));
+        return parts.length === 2 && parts[0] !== null && parts[1] !== null ? parts : null;
+      })
+      .filter(Boolean);
+    if (parsedRanges.length === 0) return BASE_TIME_SLOTS;
+    return BASE_TIME_SLOTS.filter(slot => {
+      const mins = toMinutes(slot);
+      return mins !== null && parsedRanges.some(([start, end]) => mins >= start && mins < end);
+    });
+  })();
+
+  const timeSlotsGrid = slotsForDoctor.map(time => ({
+    time,
+    status: selectedDoctor && bookedTimesForDoctor.has(normalizeTimeLabel(time)) ? 'Booked' : 'Available'
+  }));
+
+  useEffect(() => {
+    if (!selectedSlot) return;
+    if (!canSelectSlot) {
+      setSelectedSlot('');
+      return;
+    }
+    const stillValid = timeSlotsGrid.some(s => s.time === selectedSlot && s.status === 'Available');
+    if (!stillValid) {
+      setSelectedSlot('');
+    }
+  }, [canSelectSlot, selectedDoctor, selectedDept, selectedDateIso, appointments]);
 
   const filteredPatients = (patients || []).filter(p =>
     (p.name || '').toLowerCase().includes(patientSearchText.toLowerCase()) ||
@@ -388,6 +462,7 @@ export default function Appointments() {
     setPatientSearchText('');
     setSelectedDoctor('');
     setSelectedDept('');
+    setSelectedSlot('');
     setApptType('');
     setReason('');
     setNotes('');
@@ -1339,7 +1414,7 @@ export default function Appointments() {
                   {/* Header Row: Title Left, Date Right in Same Line */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, borderBottom: '1px solid #F1F5F9', paddingBottom: 6 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0F172A' }}>Available Time Slots</div>
-                    <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B' }}>Thursday, {selectedDate}</div>
+                    <div style={{ fontSize: 11.5, fontWeight: 600, color: '#64748B' }}>{selectedWeekdayLong ? `${selectedWeekdayLong}, ` : ''}{selectedDate}</div>
                   </div>
 
                   <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
@@ -1351,27 +1426,37 @@ export default function Appointments() {
                         padding: '6px 2px 10px 2px'
                       }}
                     >
-                      {timeSlotsGrid.map((slot, idx) => {
-                        const isSelected = selectedSlot === slot.time;
-                        const isBooked = slot.status === 'Booked';
-                        return (
-                          <div
-                            key={idx}
-                            onClick={() => !isBooked && setSelectedSlot(slot.time)}
-                            style={{
-                              display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                              padding: '9px 18px', borderRadius: 9999, cursor: isBooked ? 'not-allowed' : 'pointer',
-                              background: isSelected ? '#1468EA' : isBooked ? '#F1F5F9' : '#F8FAFC',
-                              color: isSelected ? '#FFFFFF' : isBooked ? '#94A3B8' : '#0F172A',
-                              border: isSelected ? '1px solid #1468EA' : '1px solid #E2E8F0',
-                              transition: 'all 150ms ease'
-                            }}
-                          >
-                            <span style={{ fontWeight: 700, fontSize: 12 }}>{slot.time}</span>
-                            <span style={{ fontSize: 10.5, fontWeight: 600 }}>{slot.status}</span>
-                          </div>
-                        );
-                      })}
+                      {timeSlotsGrid.length === 0 ? (
+                        <div style={{ padding: '24px 14px', textAlign: 'center', color: '#64748B', fontSize: 12, background: '#F8FAFC', borderRadius: 12, border: '1px dashed #CBD5E1' }}>
+                          {selectedDoctor} has no available slots on {selectedWeekdayLong || selectedDate}. Please pick another date.
+                        </div>
+                      ) : (
+                        timeSlotsGrid.map((slot, idx) => {
+                          const isSelected = selectedSlot === slot.time && canSelectSlot;
+                          const isBooked = slot.status === 'Booked';
+                          const isDisabled = isBooked || !canSelectSlot;
+                          return (
+                            <div
+                              key={idx}
+                              onClick={() => !isDisabled && setSelectedSlot(slot.time)}
+                              title={!canSelectSlot ? 'Select Patient, Doctor, and Department first' : isBooked ? 'Already booked for this doctor' : undefined}
+                              style={{
+                                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                padding: '9px 18px', borderRadius: 9999,
+                                cursor: isDisabled ? 'not-allowed' : 'pointer',
+                                opacity: (!canSelectSlot && !isBooked) ? 0.72 : 1,
+                                background: isSelected ? '#1468EA' : isBooked ? '#F1F5F9' : '#F8FAFC',
+                                color: isSelected ? '#FFFFFF' : isBooked ? '#94A3B8' : '#0F172A',
+                                border: isSelected ? '1px solid #1468EA' : '1px solid #E2E8F0',
+                                transition: 'all 150ms ease'
+                              }}
+                            >
+                              <span style={{ fontWeight: 700, fontSize: 12 }}>{slot.time}</span>
+                              <span style={{ fontSize: 10.5, fontWeight: 600 }}>{selectedDoctor ? slot.status : 'All Slots'}</span>
+                            </div>
+                          );
+                        })
+                      )}
                     </div>
                     <div className="scroll-shade-bottom" />
                   </div>
@@ -1514,7 +1599,7 @@ export default function Appointments() {
                                 <span style={{ fontWeight: 700, color: '#0F172A' }}>{selectedDate}</span>
                                 <span style={{ color: '#94A3B8' }}>•</span>
                                 <Clock size={13} color="#1468EA" style={{ flexShrink: 0 }} />
-                                <span style={{ fontWeight: 700, color: '#1468EA' }}>{selectedSlot}</span>
+                                <span style={{ fontWeight: 700, color: selectedSlot ? '#1468EA' : '#94A3B8' }}>{selectedSlot || 'Select a time slot'}</span>
                               </div>
 
                               {/* Doctor & Dept */}
@@ -1551,15 +1636,15 @@ export default function Appointments() {
 
                     <button
                       className="btn btn--primary"
-                      disabled={!(((patientSubMode === 'scan' && scanStatus === 'scanned') || (patientSubMode === 'search' && selectedPatient)) && selectedDoctor && selectedDept && apptType)}
+                      disabled={!(canSelectSlot && apptType && selectedSlot)}
                       style={{
                         width: '100%', padding: '10px 18px', fontSize: 13, fontWeight: 700, borderRadius: 9999, marginTop: 6,
                         background: 'linear-gradient(135deg, #1468EA 0%, #8B5CF6 100%)',
                         color: '#FFFFFF',
                         border: 'none',
                         boxShadow: '0 4px 14px rgba(124, 58, 237, 0.28)',
-                        opacity: (((patientSubMode === 'scan' && scanStatus === 'scanned') || (patientSubMode === 'search' && selectedPatient)) && selectedDoctor && selectedDept && apptType) ? 1 : 0.5,
-                        cursor: (((patientSubMode === 'scan' && scanStatus === 'scanned') || (patientSubMode === 'search' && selectedPatient)) && selectedDoctor && selectedDept && apptType) ? 'pointer' : 'not-allowed',
+                        opacity: (canSelectSlot && apptType && selectedSlot) ? 1 : 0.5,
+                        cursor: (canSelectSlot && apptType && selectedSlot) ? 'pointer' : 'not-allowed',
                         transition: 'all 200ms ease'
                       }}
                       onClick={handleBookSubmit}
